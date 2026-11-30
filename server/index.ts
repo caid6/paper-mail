@@ -1,4 +1,5 @@
 import {subscriptionDateClause} from './subscription-refresh.ts';
+import {dailySyncDateClause} from './sync-range.ts';
 import 'dotenv/config';
 import express from 'express';
 import { mkdirSync, existsSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
@@ -469,9 +470,7 @@ async function tick(){
 setInterval(()=>void tick(),30000).unref();
 
 function dailyDateClause(s:Record<string,string>){
- const today=localClock(new Date(),s.timezone).date;
- const valid=[s.last_daily_date,s.library_initialized_on].filter(date=>z.iso.date().safeParse(date).success&&date<=today).sort();
- return pubmedDateClause(valid.at(-1)||today,today,'crdt');
+ return dailySyncDateClause(s);
 }
 async function refreshJournalMetadata(){
  if(journalRefreshInProgress)return;

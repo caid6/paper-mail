@@ -24,7 +24,7 @@ test('large journal sets use NCBI History and preserve every journal and the res
    const body=new URLSearchParams(String(options?.body));calls++;
    if(body.get('usehistory')==='y'){
     if(body.get('term')!.includes('#1')){
-     assert.equal(body.get('sort'),'most recent');
+     assert.equal(body.get('sort'),'pub_date');
      assert.equal(body.get('WebEnv'),'journal-session');
      return new Response(JSON.stringify({esearchresult:{count:'0',idlist:[]}}));
     }

@@ -85,7 +85,12 @@ export async function pumpDownloads(db:DB,root:string,onReady?:()=>void){
    if(!['ready','needs_browser','unavailable','error'].includes(result.status))throw new Error('全文下载状态无效');
    if(result.status==='ready'){const file=path.resolve(dir,result.file_name);if(path.dirname(file)!==dir||!existsSync(file)||readFileSync(file).subarray(0,5).toString()!=='%PDF-')throw new Error('下载文件未通过 PDF 校验');}
    db.prepare('UPDATE downloads SET status=?,source=?,source_url=?,file_name=?,error=?,handoff_url=?,attempts=?,completed_at=? WHERE paper_id=?').run(result.status,result.source||null,result.source_url||null,result.status==='ready'?result.file_name:null,result.error||null,result.handoff_url||null,JSON.stringify(result.attempts||[]),new Date().toISOString(),id);
-   if(result.status==='ready')onReady?.();
+   if(result.status==='ready'){
+    if(pmcid)db.prepare(`INSERT INTO fulltexts(paper_id,status,automatic) VALUES(?,'pending',1)
+      ON CONFLICT(paper_id) DO UPDATE SET status='pending',automatic=1,error=NULL
+      WHERE fulltexts.status NOT IN ('ready','loading')`).run(id);
+    onReady?.();
+   }
   }catch(e:any){db.prepare("UPDATE downloads SET status='error',error=?,completed_at=? WHERE paper_id=?").run(e.message,new Date().toISOString(),id);}
  }}finally{working.delete(db);}
 }

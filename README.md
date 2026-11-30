@@ -4,7 +4,7 @@
 
 研邮是一个在自己电脑上运行的 PubMed 文献收件箱，适合需要持续跟进专科研究的临床医生、研究生和生物医学研究者。设好关注的课题和期刊，每天打开收件箱就能看有哪些新论文。
 
-[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.17.1/Paper-mail-2.17.1-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.17.1/Paper-mail-2.17.1-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
+[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.0/Paper-mail-2.18.0-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.0/Paper-mail-2.18.0-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
 
 [![研邮主界面，左侧是研究方向和文件夹，中间是论文收件箱，右侧是论文摘要和 PDF 阅读入口](docs/images/paper-mail-inbox.webp)](docs/images/paper-mail-inbox.webp)
 
@@ -20,9 +20,9 @@
 
 ## 安装与启动
 
-**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.17.1 安装包](https://github.com/caid6/paper-mail/releases/download/v2.17.1/Paper-mail-2.17.1-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
+**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.18.0 安装包](https://github.com/caid6/paper-mail/releases/download/v2.18.0/Paper-mail-2.18.0-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
 
-此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.17.1)
+此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.18.0)
 
 **本机网页版。** 需要 **Node.js 22.13+**；PDF 处理还需要 **Python 3.11+** 及 PDF 依赖。[Node.js 下载](https://nodejs.org/en/download) · [Python 下载](https://www.python.org/downloads/macos/)
 
@@ -37,7 +37,7 @@ npm run desktop:dist
 
 ### Windows 桌面版
 
-[下载 Paper-mail 2.17.1 安装包（Windows x64）](https://github.com/caid6/paper-mail/releases/download/v2.17.1/Paper-mail-2.17.1-Setup-x64.exe)。安装后无需另装 Node.js 或 Python。
+[下载 Paper-mail 2.18.0 安装包（Windows x64）](https://github.com/caid6/paper-mail/releases/download/v2.18.0/Paper-mail-2.18.0-Setup-x64.exe)。安装后无需另装 Node.js 或 Python。
 
 在 Windows 机器安装 [Node.js 22.13+](https://nodejs.org/en/download) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，然后在项目目录执行：
 
@@ -46,7 +46,7 @@ npm ci
 npm run desktop:dist:win
 ```
 
-安装包生成在 `release/Paper-mail-2.17.1-Setup-x64.exe`。打包过程会下载并内置 Python 3.12、PyMuPDF、pypdf 和证书，安装后的用户无需另装 Python。开发时可运行 `npm run desktop:dev`；若需要 PDF 处理，先安装 Python 3.11+ 并运行 `npm run setup:python`。Windows 桌面版的文献库、PDF 和模型配置默认保存在 `%APPDATA%/Paper-mail`，也可以在「设置 → 数据与导出」迁移到其他文件夹。当前构建未配置 Windows 代码签名，内部测试时系统可能显示未知发布者提示。
+安装包生成在 `release/Paper-mail-2.18.0-Setup-x64.exe`。打包过程会下载并内置 Python 3.12、PyMuPDF、pypdf 和证书，安装后的用户无需另装 Python。开发时可运行 `npm run desktop:dev`；若需要 PDF 处理，先安装 Python 3.11+ 并运行 `npm run setup:python`。Windows 桌面版的文献库、PDF 和模型配置默认保存在 `%APPDATA%/Paper-mail`，也可以在「设置 → 数据与导出」迁移到其他文件夹。当前构建未配置 Windows 代码签名，内部测试时系统可能显示未知发布者提示。
 
 ```sh
 mkdir -p ~/Applications
@@ -74,7 +74,7 @@ npm start
 2. **添加研究方向。** 点侧栏 **研究方向** 旁的加号。选择 **AI 生成** 时，可以输入「我想追踪成人高血压的家庭监测和远程管理研究」，生成后检查 PubMed 匹配篇数和检索式。只用 PubMed 时，选 **手动输入**，填写名称与检索式，点 **验证检索式**。两种方式都在确认后点 **保存研究方向**。
 
 3. **选择筛选条件和历史范围。** 在 **设置 → 文献筛选** 按需设定期刊和影响因子。两项都启用时，论文须同时符合。想回溯近期文献，可以在同页选择 **最近 1 个月** 或自定义日期，再点 **按此范围初始化文献库**。
-4. **收取论文。** 点侧栏的 **收取最新论文**，或在 **设置 → 每日推送** 调整自动收取时间。默认每天北京时间 07:30，每个启用的方向检查最新 10 篇。服务恢复运行后会补查错过的日期。侧栏和 **最近收信记录** 都能查看结果。
+4. **收取论文。** 点侧栏的 **收取最新论文**，或在 **设置 → 每日推送** 调整自动收取时间。默认每天北京时间 07:30，每个启用的方向检查最新 10 篇。每日增量按 PubMed 首次可检索日期追踪，并检查最近成功日；服务恢复运行后会补查错过的日期。侧栏和 **最近收信记录** 都能查看结果。
 
 建库可按 **PubMed 建档日期** 追踪新入库记录，也可按 **论文发表日期** 回溯。可在同一区域开关 **自动进行相关性质控**。重新建库只调整订阅范围。手动添加的论文留在收件箱，范围外的订阅论文可在 **已归档 → 移出记录** 查看，已读状态、星标、笔记和 PDF 都会保留。
 

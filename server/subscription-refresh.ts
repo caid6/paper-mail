@@ -8,5 +8,5 @@ export function subscriptionDateClause(settings:Record<string,string>,now=new Da
  const initial=pubmedDateClause(settings.initialize_start,settings.initialize_end,field);
  const today=localClock(now,settings.timezone).date;
  if(settings.library_initialized_on>today)return initial;
- return '('+initial+') OR ('+pubmedDateClause(settings.library_initialized_on,today,'crdt')+')';
+ return '('+initial+') OR ('+pubmedDateClause(settings.library_initialized_on,today,'edat')+')';
 }

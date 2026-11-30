@@ -7,8 +7,8 @@ import {saveSubscription,listPapers,listSchema,topicCounts} from '../server/libr
 
 test('方向更新覆盖原初始化窗口和之后的每日窗口，不把远期旧文献重新纳入',()=>{
  const prefs={library_initialized_on:'2026-11-20',initialize_start:'2026-10-21',initialize_end:'2026-11-20',initialize_date_field:'crdt',timezone:'Asia/Shanghai'};
- assert.equal(subscriptionDateClause(prefs,new Date('2026-11-22T23:30:00Z')),'(2026/10/21:2026/11/20[crdt]) OR (2026/11/20:2026/11/23[crdt])');
- assert.equal(subscriptionDateClause({...prefs,initialize_start:'2025-01-01',initialize_end:'2025-02-01',initialize_date_field:'pdat'},new Date('2026-11-23T00:00Z')),'(2025/01/01:2025/02/01[pdat]) OR (2026/11/20:2026/11/23[crdt])');
+ assert.equal(subscriptionDateClause(prefs,new Date('2026-11-22T23:30:00Z')),'(2026/10/21:2026/11/20[crdt]) OR (2026/11/20:2026/11/23[edat])');
+ assert.equal(subscriptionDateClause({...prefs,initialize_start:'2025-01-01',initialize_end:'2025-02-01',initialize_date_field:'pdat'},new Date('2026-11-23T00:00Z')),'(2025/01/01:2025/02/01[pdat]) OR (2026/11/20:2026/11/23[edat])');
  assert.equal(subscriptionDateClause({}), '');
 });
 const paper={id:'pmid:1',source:'pubmed',title:'Clinical agents',abstract:'Study',authors:[],categories:[],published:'2026-11-18',updated:'2026-11-18',url:'https://pubmed.ncbi.nlm.nih.gov/1/',pdf_url:''};

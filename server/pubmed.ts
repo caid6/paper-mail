@@ -85,10 +85,12 @@ export function validateSearchErrors(data:any,allowedMissingJournalIssns:string[
  const errors=data.esearchresult?.errorlist||{};
  const outputMessages=(data.esearchresult?.warninglist?.outputmessages||[]).map(String);
  if(outputMessages.some((message:string)=>/wrong subquery/i.test(message)))throw new Error('PubMed 历史检索集合无效，请重试');
+ if(outputMessages.some((message:string)=>/unknown sort schema/i.test(message)))throw new Error('PubMed 不支持本次排序参数，请检查检索设置');
  if((errors.fieldsnotfound||[]).length||(errors.phrasesnotfound||[]).some((term:string)=>!allowedMissingJournalIssns.includes(term)))throw new Error('PubMed 未识别检索词或字段，请检查研究方向');
  for(const [name,value] of Object.entries(errors))if(!['fieldsnotfound','phrasesnotfound'].includes(name)&&Array.isArray(value)&&value.length)throw new Error('PubMed 检索返回错误：'+name);
 }
-export function pubmedDateClause(start:string,end:string,field:'crdt'|'pdat'|'edat'='crdt'){
+export type PubmedDateField='crdt'|'edat'|'pdat';
+export function pubmedDateClause(start:string,end:string,field:PubmedDateField='crdt'){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end)throw new Error('PubMed 日期范围无效');
  return `${start.replaceAll('-','/')}:${end.replaceAll('-','/')}[${field}]`;
 }
@@ -97,7 +99,7 @@ export async function fetchPubmed(query:string,count:number,allowedMissingJourna
  // NCBI 只有在同一 WebEnv 的后续检索显式携带 usehistory=y 时，才会解析
  // `#1`、`#2` 这类历史检索集合引用。缺少该参数时，PubMed 会返回
  // “Wrong subquery”，表现为影响因子筛选结果为 0。
- const response:any=await (await ncbi('esearch.fcgi',{db:'pubmed',term,retmode:'json',retmax:String(count),sort:'most recent',...(webEnv?{WebEnv:webEnv,usehistory:'y'}:{})})).json();
+ const response:any=await (await ncbi('esearch.fcgi',{db:'pubmed',term,retmode:'json',retmax:String(count),sort:'pub_date',...(webEnv?{WebEnv:webEnv,usehistory:'y'}:{})})).json();
  const result=response.esearchresult;
  const unrecognized=allowEmptyLookup&&result?.count==='0'&&Array.isArray(result?.errorlist?.phrasesnotfound)
   ?result.errorlist.phrasesnotfound:[];

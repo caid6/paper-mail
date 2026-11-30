@@ -95,9 +95,12 @@ test('PDF 环境修复前暂挂下载任务，保留队列和 PubMed 原文摘�
  }
 });
 test('后台准备按邮箱、影响因子和质控状态派发，跨方向去重且保留终态',()=>{
- const db=fixture();const oldKey=process.env.AI_API_KEY;const oldModel=process.env.AI_MODEL;
- process.env.AI_API_KEY='test';process.env.AI_MODEL='test-text';
+ const db=fixture();
+ const envKeys=['AI_API_KEY','GEMINI_API_KEY','AI_PROVIDER','AI_BASE_URL','AI_MODEL','AI_FIGURE_MODEL'] as const;
+ const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
  try{
+  for(const key of envKeys)delete process.env[key];
+  process.env.AI_API_KEY='test';process.env.AI_BASE_URL='https://model.example/v1';process.env.AI_MODEL='test-text';process.env.AI_FIGURE_MODEL='test-text';
   for(const [id,fields] of [['778',{archived:1}],['779',{in_library:0}],['780',{impact_factor:9}],['781',{}]] as const){
    upsertPaper(db,{...paper,id:'pmid:'+id},'topic-a');
    db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run('pmid:'+id);
@@ -105,22 +108,40 @@ test('后台准备按邮箱、影响因子和质控状态派发，跨方向去�
   }
   upsertPaper(db,paper,'topic-b');
   db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run(paper.id);
-  setSetting(db,'quality_enabled','true');queueReadingPreparation(db);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM downloads').get()!.n,0);
+  setSetting(db,'quality_enabled','false');queueReadingPreparation(db);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM downloads').get()!.n,2);
   db.prepare("UPDATE relevance_reviews SET status='complete',verdict='relevant' WHERE paper_id=?").run(paper.id);
   queueReadingPreparation(db);queueReadingPreparation(db);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM downloads').get()!.n,1);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM fulltexts').get()!.n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM downloads').get()!.n,2);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM fulltexts').get()!.n,2);
   db.prepare("UPDATE downloads SET status='needs_browser',error='requires access'").run();
   db.prepare("UPDATE fulltexts SET status='unavailable',error='not distributed'").run();
-  setSetting(db,'quality_enabled','false');queueReadingPreparation(db);
+  queueReadingPreparation(db);
   assert.deepEqual(db.prepare("SELECT status,error FROM downloads WHERE paper_id=?").get(paper.id),Object.assign(Object.create(null),{status:'needs_browser',error:'requires access'}));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM downloads').get()!.n,2);
   assert.equal(db.prepare('SELECT status FROM fulltexts WHERE paper_id=?').get(paper.id)!.status,'unavailable');
  }finally{
   db.close();
-  if(oldKey===undefined)delete process.env.AI_API_KEY;else process.env.AI_API_KEY=oldKey;
-  if(oldModel===undefined)delete process.env.AI_MODEL;else process.env.AI_MODEL=oldModel;
+  for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
+ }
+});
+test('后台准备跨方向只保留一篇，等待质控不派发',()=>{
+ const db=fixture();
+ const envKeys=['AI_API_KEY','GEMINI_API_KEY','AI_PROVIDER','AI_BASE_URL','AI_MODEL','AI_FIGURE_MODEL'] as const;
+ const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
+ try{
+  for(const key of envKeys)delete process.env[key];
+  process.env.AI_API_KEY='test';process.env.AI_BASE_URL='https://model.example/v1';process.env.AI_MODEL='test-text';process.env.AI_FIGURE_MODEL='test-text';
+  upsertPaper(db,paper,'topic-b');
+  setSetting(db,'quality_enabled','true');queueReadingPreparation(db);
+  assert.deepEqual((db.prepare('SELECT paper_id,status FROM downloads ORDER BY paper_id').all() as any[]).map(row=>[row.paper_id,row.status]),[]);
+  db.prepare("UPDATE relevance_reviews SET status='complete',verdict='relevant' WHERE paper_id=?").run(paper.id);
+  queueReadingPreparation(db);queueReadingPreparation(db);
+  assert.deepEqual((db.prepare('SELECT paper_id,status FROM downloads ORDER BY paper_id').all() as any[]).map(row=>[row.paper_id,row.status]),[]);
+  assert.deepEqual((db.prepare('SELECT paper_id,status FROM fulltexts ORDER BY paper_id').all() as any[]).map(row=>[row.paper_id,row.status]),[]);
+ }finally{
+  db.close();
+  for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
  }
 });
 test('Nature DOI 图表队列核对文章和图像并自动完成所选视觉模型的解读',async()=>{
@@ -129,6 +150,8 @@ test('Nature DOI 图表队列核对文章和图像并自动完成所选视觉模
  const envKeys=['AI_API_KEY','AI_PROVIDER','AI_BASE_URL','AI_MODEL','AI_FIGURE_MODEL'] as const;
  const originalEnv=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
  Object.assign(process.env,{AI_API_KEY:'test',AI_PROVIDER:'compatible',AI_BASE_URL:'https://model.example/v1',AI_MODEL:'test-text',AI_FIGURE_MODEL:'test-vision'});
+ upsertPaper(db,paper,'topic-a');
+ db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run(paper.id);
  upsertPaper(db,{...paper,id:'pmid:880',doi:'10.1038/test-2026-1',pmcid:'',journal:'Nature Medicine'},'topic-a');
  db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run('pmid:880');
  const html='<html><head><meta name="citation_doi" content="10.1038/test-2026-1"><link rel="canonical" href="https://www.nature.com/articles/test-2026-1"></head><body><article><p>The external validation results are shown in <a href="#Fig1">Fig. 1</a>.</p><figure><figcaption><b id="Fig1" data-test="figure-caption-text">Fig. 1: External validation results.</b></figcaption><img src="//media.springernature.com/m312/springer-static/image/art%3A10.1038%2Ftest%2FFig1.png"></figure></article></body></html>';
@@ -170,6 +193,8 @@ test('出版社只开放部分主图时，用 PDF 按图注补齐缺失编号并
  </article></body></html>`;
  Object.assign(process.env,{AI_API_KEY:'test',AI_PROVIDER:'compatible',AI_BASE_URL:'https://model.example/v1',AI_MODEL:'test-text',AI_FIGURE_MODEL:'test-vision'});
  try{
+  upsertPaper(db,paper,'topic-a');
+  db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run(paper.id);
   upsertPaper(db,{...paper,id,doi,pmcid:''},'topic-a');
   db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run(id);
   mkdirSync(path.join(root,'scripts'));
@@ -225,6 +250,8 @@ test('无需打开页面，后台自动完成 PDF 下载、全部页解析、主
  Object.assign(process.env,{AI_API_KEY:'test',AI_PROVIDER:'compatible',AI_BASE_URL:'https://model.example/v1',AI_MODEL:'test-text',AI_FIGURE_MODEL:'test-vision'});
  let modelCalls=0;const requests:string[]=[];
  try{
+  upsertPaper(db,paper,'topic-a');
+  db.prepare('UPDATE papers SET impact_factor=15 WHERE id=?').run(paper.id);
   mkdirSync(path.join(root,'scripts'));
   for(const name of ['read_document.py','pdf_identity.py','extract_pdf_figures.py'])symlinkSync(path.resolve('scripts',name),path.join(root,'scripts',name));
   execFileSync(pythonExecutable(),['-c',`import pymupdf as fitz
@@ -244,11 +271,11 @@ print(json.dumps({'status':'ready','source':'test-source','file_name':'article.p
    if(url===xmlURL)return new Response(figureXML);
    if(url===imageURL)return new Response(image,{headers:{'content-type':'application/octet-stream'}});
    if(url==='https://model.example/v1/chat/completions'){
-    const body=JSON.parse(String(options?.body));assert.equal(body.model,'test-vision');assert.equal(body.max_tokens,20000);
+    const body=JSON.parse(String(options?.body));assert.equal(body.model,'test-vision');assert.equal(body.max_tokens,12000);
     assert.equal(body.messages[1].content[1].type,'image_url');
-    assert.match(body.messages[1].content[0].text,/External validation/);
+    assert.match(JSON.parse(body.messages[1].content[0].text).figure.caption,/External validation/);
     modelCalls++;
-    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({title_zh:'验证',overview:'图示说明',panels:[],takeaway:'关键结果',caveats:['测试']})}}]});
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({title_zh:'验证',overview:'图示说明',panels:[],takeaway:'关键结果'})}}]});
    }
    throw new Error('Unexpected URL '+url);
   };
