@@ -271,7 +271,7 @@ print(json.dumps({'status':'ready','source':'test-source','file_name':'article.p
    if(url===xmlURL)return new Response(figureXML);
    if(url===imageURL)return new Response(image,{headers:{'content-type':'application/octet-stream'}});
    if(url==='https://model.example/v1/chat/completions'){
-    const body=JSON.parse(String(options?.body));assert.equal(body.model,'test-vision');assert.equal(body.max_tokens,12000);
+    const body=JSON.parse(String(options?.body));assert.equal(body.model,'test-vision');assert.equal(body.max_tokens,16000);
     assert.equal(body.messages[1].content[1].type,'image_url');
     assert.match(JSON.parse(body.messages[1].content[0].text).figure.caption,/External validation/);
     modelCalls++;
