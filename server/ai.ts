@@ -121,18 +121,24 @@ export async function listModels(config:AIConfig){
 }
 export const figureAnalysisSchema=z.object({
  title_zh:z.string().min(1).max(50),
- takeaway:z.string().min(1).max(120),
- overview:z.string().min(1).max(120),
- panels:z.array(z.object({label:z.string().min(1).max(40),explanation:z.string().min(1).max(180)})),
+ takeaway:z.string().min(1).max(240),
+ overview:z.string().min(1).max(500),
+ panels:z.array(z.object({label:z.string().min(1).max(40),explanation:z.string().min(1).max(450)})),
 });
-const figureInstruction=`你是医学论文图表解读者，帮助读者边看原图边快速理解发现。依据实际图像、作者图注及全文中引用该图的段落，用简明自然的中文解读。
-先说发现，再说明图怎么看。每个字段各司其职，不重复结论、背景或方法；使用短句和常用词，不写长篇逐项复述，不输出 Markdown 标记、写作过程或草稿提示。
-title_zh：一句简短题名，尽量不超过 24 字，点出图的主题。
-takeaway：用 1 至 2 句概括最重要的发现，尽量控制在 80 字内；保留会影响结论的人群、分析层次和验证场景。例如单变量分析可直接写“单项指标中，X 的区分能力较高”。
-overview：用 1 至 2 句说明组别、坐标或颜色代表什么，以及应看哪里，尽量控制在 100 字内；不要再次复述 takeaway。流程图只说明步骤与箭头的关系。
-panels：按原图顺序解释真正分立的子图，label 保留原始标签，explanation 用 1 至 2 句点明该子图展示的现象及意义，尽量控制在 120 字内。不要把一张连续流程图内部的步骤当成子图；没有独立子图则返回空数组。只选择支撑主要发现的 1 至 2 个关键数字，不逐一罗列全部组别、排名和统计量。
-准确性要求：不编造读不清的数字、统计差异或联合模型性能；不把示意图写成实验结果，不将相关性写成因果，不将作者陈述伪装成图像观察。必须先确认图的类型、图例和比较对象。对示意图直接解释设计，对单变量图直接限定为单项指标。只解释本图实际内容，不另写“未展示某指标，因此不能判断”“不等同于某性能”等旁支提醒，也不另列阅读边界或泛化免责声明。无法辨认且理解本图确实必需的信息，可在对应说明中简短指出一次。`;
+const figureInstruction=`你是医学论文图表解读者。请像一位熟悉研究、愿意耐心讲清楚的同事一样，帮助读者一边看图一边理解作者展示了什么、图中证据支持什么。依据实际图像、作者图注、论文摘要及正文引用段落，用自然、准确、易懂的中文写解读。
+
+读者是研究者，但不一定熟悉本图的术语。用完整句子和具体指代，把比较对象与结果的关系讲清楚。不要写成提纲碎片、标签堆叠或论文腔翻译；少用“提示”“表明”“具有重要意义”等空泛套话。专业术语第一次出现时，用简短中文解释它在这张图中代表什么；常见缩写只有在确有帮助时保留。语气清楚、平实、有解释，不故意卖弄，也不把结论说得比证据更强。
+
+三个字段各自回答不同问题，可以有必要的承接，但不要机械重复：
+title_zh：一句自然的中文图题，点出本图主题。
+takeaway：用约 2 至 3 句说明读者看完这张图最应该记住什么。明确研究对象或比较对象，以及图中观察到的主要结果；图上数字清楚且影响理解时，选一两个关键数字来支撑说明。结果若来自单项指标、特定人群或外部验证，要在句子里自然说清楚它的适用范围。不要只写“X最高”“结果较好”之类没有对象和含义的短句。
+overview：用约 3 至 5 句带读者读图。说明横纵轴、颜色、符号、组别或流程模块分别代表什么；指出关键比较应看哪里，再用通俗的话解释观察到的模式如何对应本图主题。不要只复述坐标标签，也不要把 takeaway 换词重说。若原图是流程或框架示意图，按顺序讲清模块如何衔接、箭头表示什么，以及这张图是在说明研究流程还是展示研究结果。
+panels：只为原图中真正分立的子图逐一解读，按图上顺序保留原标签。每个 explanation 通常写 2 至 4 句：先告诉读者该子图比较什么或展示什么，再讲清图中最重要的变化/差异，最后说明它在整张图的论证中起什么作用。按需要解释术语或读图方法，不要仅仅把图注翻译一遍。只选足以讲清结果的数字，不逐项罗列所有组别和统计量。没有独立子图就返回空数组；不要把一张连续流程图里的每个步骤拆成子图。
+
+写作示例的语气：“这张图比较了……。横轴/颜色代表……，纵轴表示……。可以看到……；对理解这项结果来说，关键是……。”按图的类型和证据自然组织，不必套用固定句式。
+
+准确性要求：必须看清图型、图例和比较对象；只陈述图像、图注和正文共同支持的信息。不编造读不清的数字、统计显著性、统计差异或联合模型性能；不把示意图写成实验结果，不将相关性写成因果，不把作者的文字当作图像本身能够证明的结果。对示意图解释设计，对单项指标图说明这是单项分析。结论边界应在相关句子中自然交代，不另写“这不等同于……”之类泛化免责声明。只有确实影响理解的关键信息无法辨认时，才简短说明一次。不要输出 Markdown 标记、分析过程或草稿提示。`;
 export function generateFigureAnalysis(figure:{label:string;caption:string;context:string;alt:string},paper:PaperInput,image:{data:Buffer;type:string}){
  const {label,caption,context,alt}=figure;
- return jsonCompletion(figureAnalysisSchema,figureInstruction,{paper_title:paper.title,abstract:paper.abstract,figure:{label,caption,context,alt}}, {model:activeAI().figure_model,maxOutputTokens:12000,image});
+ return jsonCompletion(figureAnalysisSchema,figureInstruction,{paper_title:paper.title,abstract:paper.abstract,figure:{label,caption,context,alt}}, {model:activeAI().figure_model,maxOutputTokens:16000,image});
 }
