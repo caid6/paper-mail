@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {z} from 'zod';
-import {aiConfig,aiInputSchema,aiServiceSchema,resolveAI,listModels,textCompletion,jsonCompletion,translateTitle,testAI} from '../server/ai.ts';
+import {aiConfig,aiInputSchema,aiServiceSchema,resolveAI,listModels,textCompletion,textCompletionStream,jsonCompletion,translateTitle,testAI} from '../server/ai.ts';
 
 test('OpenAI 兼容服务使用 JSON Object，应用端按 schema 校验完整结果',async()=>{
  const original=globalThis.fetch;
@@ -128,5 +128,58 @@ test('模型自检验证 JSON 与图像，区分失败阶段及额度错误',asy
    ? new Response('{}',{status:429})
    : Response.json({choices:[{finish_reason:'stop',message:{content:'{"status":"ok"}'}}]});
   await assert.rejects(testAI(config),/图文模型验证失败.*额度/);
+ }finally{globalThis.fetch=original;}
+});
+
+test('jsonCompletion 剥离 Markdown 代码块包裹后再解析 JSON',async()=>{
+ const original=globalThis.fetch;
+ const config={provider:'compatible' as const,base_url:'https://models.example/v1',key:'test',model:'text',figure_model:'vision'};
+ try{
+  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'```json\n{"title":"带围栏的标题"}\n```'}}]});
+  assert.deepEqual(await jsonCompletion(z.object({title:z.string().min(1)}),'中文提示',{title:'test'},{config}),{title:'带围栏的标题'});
+ }finally{globalThis.fetch=original;}
+});
+
+function sseResponse(events:string[]){
+ const encoder=new TextEncoder();
+ const stream=new ReadableStream<Uint8Array>({
+  start(controller){
+   for(const chunk of events)controller.enqueue(encoder.encode(chunk));
+   controller.close();
+  },
+ });
+ return new Response(stream,{status:200,headers:{'content-type':'text/event-stream'}});
+}
+
+test('textCompletionStream 支持 OpenAI 兼容与 Gemini SSE 流式增量并过滤思考片段',async()=>{
+ const original=globalThis.fetch;
+ try{
+  const compat={provider:'compatible' as const,base_url:'https://models.example/v1',key:'test',model:'text',figure_model:'vision'};
+  globalThis.fetch=async(_url,options)=>{
+   const body=JSON.parse(String(options?.body));
+   assert.equal(body.stream,true);
+   return sseResponse([
+    'data: {"choices":[{"delta":{"content":"第一段"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"第二段"},"finish_reason":"stop"}]}\n\n',
+    'data: [DONE]\n\n',
+   ]);
+  };
+  const compatChunks:string[]=[];
+  const compatResult=await textCompletionStream('系统提示',[{role:'user',content:'问题'}],c=>compatChunks.push(c),compat);
+  assert.deepEqual(compatChunks,['第一段','第二段']);
+  assert.equal(compatResult,'第一段第二段');
+
+  const gemini={provider:'gemini' as const,base_url:'https://models.example/v1beta',key:'test',model:'gemini-2.5-pro',figure_model:'vision'};
+  globalThis.fetch=async(url)=>{
+   assert.equal(url,'https://models.example/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse');
+   return sseResponse([
+    'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"内部思考"},{"text":"结论："}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"有效"}]},"finishReason":"STOP"}]}\n\n',
+   ]);
+  };
+  const geminiChunks:string[]=[];
+  const geminiResult=await textCompletionStream('系统提示',[{role:'user',content:'问题'}],c=>geminiChunks.push(c),gemini);
+  assert.deepEqual(geminiChunks,['结论：','有效']);
+  assert.equal(geminiResult,'结论：有效');
  }finally{globalThis.fetch=original;}
 });

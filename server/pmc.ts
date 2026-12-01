@@ -1,6 +1,7 @@
 import {load} from 'cheerio';
 import {XMLValidator} from 'fast-xml-parser';
 import {z} from 'zod';
+import {withProxy} from './http.ts';
 import {ncbi} from './pubmed.ts';
 
 const bucket='https://pmc-oa-opendata.s3.amazonaws.com';
@@ -68,7 +69,7 @@ async function readPMCManifest(pmcid:string,pmid:string){
  const $=articleIdentity(xml,pmcid,pmid);
  const version=$('article > front > article-meta > article-id[pub-id-type="pmcid-ver"]').text().trim();
  if(!new RegExp('^'+pmcid+'\\.\\d+$').test(version))throw new Error('PMC 未给出明确版本号');
- const metadata=await fetch(bucket+'/'+version+'/'+version+'.json',{signal:AbortSignal.timeout(45000),redirect:'error'});
+ const metadata=await fetch(bucket+'/'+version+'/'+version+'.json',withProxy({signal:AbortSignal.timeout(45000),redirect:'error'}));
  if([403,404,451].includes(metadata.status))throw new PMCUnavailable('PMC 云端暂未提供可自动获取的全文文件');
  if(!metadata.ok)throw new Error('PMC 文件清单请求失败（HTTP '+metadata.status+'）');
  const manifest=manifestSchema.parse(await metadata.json());
@@ -86,7 +87,7 @@ export function fetchPMCManifest(pmcid:string,pmid:string){
 }
 export async function fetchPMC(pmcid:string,pmid:string){
  const {version,manifest,pdf_url}=await fetchPMCManifest(pmcid,pmid);
- const fulltext=await fetch(cloudURL(manifest.xml_url,version),{signal:AbortSignal.timeout(45000),redirect:'error'});
+ const fulltext=await fetch(cloudURL(manifest.xml_url,version),withProxy({signal:AbortSignal.timeout(45000),redirect:'error'}));
  if(!fulltext.ok)throw new Error('PMC 正文请求失败（HTTP '+fulltext.status+'）');
  const parsed=parsePMCXML(await fulltext.text(),pmcid,pmid,(manifest.media_urls||[]).map(value=>cloudURL(value,version)));
  return {...parsed,pdf_url};

@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle,ArrowUpRight,ChevronLeft,ChevronRight,ExternalLink,Images,LoaderCircle,Maximize2,Minimize2,RefreshCw,X,ZoomIn,ZoomOut} from 'lucide-react';
-import {api,paperPath} from './api';
+import {api,paperPath,subscribeEvents} from './api';
 import type {Figure,FigureState,Paper} from './types';
 import './figures.css';
 
@@ -130,12 +130,25 @@ export function Figures({paper,notify,onSettings}:{paper:Paper;notify:(message:s
  const [state,setState]=useState<FigureState|null>(null),[error,setError]=useState(''),[selectedId,setSelectedId]=useState<string|null>(null);
  const inFlight=useRef(new Set<string>()),mounted=useRef(false);
  const refresh=useCallback(async()=>{
-  try{const data=await api<FigureState>(paperPath(paper.id)+'/figures');if(mounted.current){setState(data);setError('');}}
-  catch(error){if(mounted.current)setError((error as Error).message);}
+  try{const data=await api<FigureState>(paperPath(paper.id)+'/figures');if(mounted.current){setState(data);setError('');}return data;}
+  catch(error){if(mounted.current)setError((error as Error).message);return null;}
  },[paper.id]);
  useEffect(()=>{
-  mounted.current=true;void refresh();const timer=setInterval(()=>void refresh(),3500);
-  return()=>{mounted.current=false;clearInterval(timer);};
+  mounted.current=true;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const poll=async()=>{
+   clearTimeout(timer);
+   const data=await refresh();
+   if(!mounted.current||!data)return;
+   const busy=['pending','loading','pdf_queued','pdf_downloading','pdf_pending','pdf_processing','publisher_processing'].includes(data.status)
+    ||data.figures.some(f=>isProcessing(f));
+   if(busy)timer=setTimeout(()=>{if(mounted.current&&!document.hidden)void poll();},6000);
+  };
+  void poll();
+  const unsub=subscribeEvents(ev=>{if(!ev.paperId||ev.paperId===paper.id)void poll();});
+  const onVisible=()=>{if(!document.hidden)void poll();};
+  document.addEventListener('visibilitychange',onVisible);
+  return()=>{mounted.current=false;clearTimeout(timer);unsub();document.removeEventListener('visibilitychange',onVisible);};
  },[refresh]);
  async function requestAnalysis(figure:Figure,action:'retry'|'regenerate'){
   if(inFlight.current.has(figure.id))return;

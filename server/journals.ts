@@ -79,10 +79,17 @@ export function enrichPaper(db: DB, id: string) {
     result.metric_journal, result.metric_source, result.metric_year, result.metric_edition, id,
   );
 }
-export function enrichLibrary(db: DB) {
+const catalogVersion = `${catalog.edition}:${catalog.jif_year}:${catalog.reload_date}:${catalog.journals.length}:${catalog.supplemental_count}`;
+export function enrichLibrary(db: DB, force = false) {
+  if (!force) {
+    const cached = db.prepare("SELECT value FROM settings WHERE key='journal_catalog_version'").get();
+    const unenriched = db.prepare("SELECT 1 FROM papers WHERE metric_match='' LIMIT 1").get();
+    if (cached?.value === catalogVersion && !unenriched) return;
+  }
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const paper of db.prepare('SELECT id FROM papers').all()) enrichPaper(db, String(paper.id));
+    db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('journal_catalog_version', catalogVersion);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

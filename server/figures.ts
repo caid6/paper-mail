@@ -13,6 +13,8 @@ import {aiConfigured,activeAI,generateFigureAnalysis,modelJobStatus} from './ai.
 import {downloadScope,readingScope} from './reading-scope.ts';
 import {scriptPath,storagePath} from './storage-paths.ts';
 import {fetchPMC,PMCUnavailable} from './pmc.ts';
+import {withProxy} from './http.ts';
+import {emitEvent} from './events.ts';
 export type FigureOrigin='pmc'|'publisher'|'pdf';
 export type ParsedFigure={id:string;label:string;caption:string;context:string;alt:string;image_url:string;source_url:string;position:number};
 export function parsePMC(html:string,pmcid:string,pmid:string){
@@ -64,12 +66,24 @@ export function figureState(db:DB,paperId:string){
  if(status==='pdf_pending'&&!downloadInfo().available)status='pdf_environment_required';
  return {...fulltext,status,pdf_available,pdf_index:pdfIndex||null,publisher_index:publisherIndex||null,ai_configured:configured,figures};
 }
-const figureWorkers=new WeakSet<DB>();
+const figureWorkerPools=new WeakMap<DB,Set<Promise<void>>>();
 const fulltextWorkers=new WeakSet<DB>();
 const pdfFigureWorkers=new WeakSet<DB>();
 const pdfFigureJobs=new WeakMap<DB,Set<string>>();
 const publisherFigureWorkers=new WeakSet<DB>();
 const publisherFigureJobs=new WeakMap<DB,Set<string>>();
+let priorityPaperId='';
+export function prioritizePaper(paperId:string){priorityPaperId=paperId;}
+function collectFigurePaths(db:DB,paperId:string){
+ return (db.prepare("SELECT image_path FROM figures WHERE paper_id=? AND image_path<>''").all(paperId) as {image_path:string}[]).map(r=>r.image_path);
+}
+function cleanupUnreferencedFigureFiles(db:DB,root:string,paths:string[]){
+ for(const imagePath of new Set(paths)){
+  if(!imagePath)continue;
+  if(db.prepare('SELECT 1 FROM figures WHERE image_path=? LIMIT 1').get(imagePath))continue;
+  try{rmSync(storagePath(root,'data','figures',imagePath),{force:true});}catch{}
+ }
+}
 export function imageMimeType(data:Buffer){
  if(data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
  if(data.subarray(0,3).equals(Buffer.from([255,216,255])))return 'image/jpeg';
@@ -111,7 +125,7 @@ async function fetchNatureFigures(doi:string){
  const articleURL=new URL('/articles/'+match[1].toLowerCase(),'https://www.nature.com');
  let url=articleURL,response:Response|undefined;
  for(let redirects=0;redirects<4;redirects++){
-  response=await fetch(url,{signal:AbortSignal.timeout(45000),redirect:'manual',headers:{'user-agent':'Paper-mail/2.14 (local biomedical literature reader)','accept':'text/html'}});
+  response=await fetch(url,withProxy({signal:AbortSignal.timeout(45000),redirect:'manual',headers:{'user-agent':'Paper-mail/2.14 (local biomedical literature reader)','accept':'text/html'}}));
   if(response.status<300||response.status>=400)break;
   const location=response.headers.get('location');if(!location)throw new Error('出版社页面没有提供有效的跳转地址');
   const next=new URL(location,url);
@@ -141,7 +155,7 @@ async function indexPublisherFiguresOnce(db:DB,root:string,paperId:string){
   const stored: any[]=[];const failures:string[]=[];
   for(const figure of source.figures){
    try{
-    const response=await fetch(figure.image_url,{signal:AbortSignal.timeout(45000),redirect:'error'});
+    const response=await fetch(figure.image_url,withProxy({signal:AbortSignal.timeout(45000),redirect:'error'}));
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const data=Buffer.from(await response.arrayBuffer());if(data.length>20000000)throw new Error('图像超过 20MB');
     const type=imageMimeType(data),id=createHash('sha256').update(`${paperId}:publisher:${source.fingerprint}:${figure.label}`).digest('hex').slice(0,32);
@@ -150,6 +164,7 @@ async function indexPublisherFiguresOnce(db:DB,root:string,paperId:string){
    }catch(error:any){failures.push(`${figure.label}：${error.message||'图像不可用'}`);}
   }
   if(!stored.length&&failures.length)throw new Error(failures.join('；'));
+  let oldPaths:string[]=[];
   db.exec('BEGIN IMMEDIATE');
   try{
    const hasPMC=Boolean(db.prepare("SELECT 1 FROM figures WHERE paper_id=? AND origin='pmc' LIMIT 1").get(paperId));
@@ -157,8 +172,10 @@ async function indexPublisherFiguresOnce(db:DB,root:string,paperId:string){
     db.prepare('UPDATE publisher_figure_indexes SET status=?,error=NULL,fetched_at=? WHERE paper_id=?').run('superseded',new Date().toISOString(),paperId);
     db.exec('COMMIT');
     for(const item of stored)rmSync(storagePath(root,'data','figures',item.imagePath),{force:true});
+    emitEvent('figures',paperId);
     return;
    }
+   oldPaths=collectFigurePaths(db,paperId);
    db.prepare("DELETE FROM figures WHERE paper_id=? AND origin='publisher'").run(paperId);
    for(const item of stored){
     db.prepare("INSERT INTO figures(id,paper_id,position,label,caption,context,alt,image_url,image_path,image_type,source_url,status,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending','publisher')").run(item.id,paperId,item.figure.position,item.figure.label,item.figure.caption,item.figure.context,item.figure.alt,item.figure.image_url,item.imagePath,item.type,item.figure.source_url);
@@ -174,9 +191,12 @@ async function indexPublisherFiguresOnce(db:DB,root:string,paperId:string){
    db.prepare('UPDATE publisher_figure_indexes SET status=?,error=?,fetched_at=? WHERE paper_id=?').run(status,failures.length?`未能读取 ${failures.join('；')}`:null,new Date().toISOString(),paperId);
    db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error;}
+  cleanupUnreferencedFigureFiles(db,root,oldPaths);
+  emitEvent('figures',paperId);
  }catch(error:any){
   const current:any=db.prepare('SELECT fingerprint FROM publisher_figure_indexes WHERE paper_id=?').get(paperId);
   db.prepare("INSERT INTO publisher_figure_indexes(paper_id,fingerprint,status,error,fetched_at) VALUES(?,?,'error',?,?) ON CONFLICT(paper_id) DO UPDATE SET status='error',error=excluded.error,fetched_at=excluded.fetched_at").run(paperId,current?.fingerprint||String(paper.doi),error.message||'出版社图表获取失败',new Date().toISOString());
+  emitEvent('figures',paperId);
   throw error;
  }
 }
@@ -264,8 +284,10 @@ async function indexPDFFiguresOnce(db:DB,root:string,paperId:string,file:string)
    return {id,position,figure,image_path:imagePath};
   });
   const sourceUrl='/api/papers/'+encodeURIComponent(paperId)+'/pdf';
+  let oldPaths:string[]=[];
   db.exec('BEGIN IMMEDIATE');
   try{
+   oldPaths=collectFigurePaths(db,paperId);
    db.prepare("DELETE FROM figures WHERE paper_id=? AND origin='pdf'").run(paperId);
    if(hasPMC()){
     db.prepare("UPDATE pdf_figure_indexes SET status='superseded',error=NULL,extracted_at=? WHERE paper_id=? AND sha256=?").run(new Date().toISOString(),paperId,sha256);
@@ -278,8 +300,11 @@ async function indexPDFFiguresOnce(db:DB,root:string,paperId:string,file:string)
    }
    db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error;}
+  cleanupUnreferencedFigureFiles(db,root,oldPaths);
+  emitEvent('figures',paperId);
  }catch(error:any){
   db.prepare("UPDATE pdf_figure_indexes SET status='error',error=?,extracted_at=? WHERE paper_id=? AND sha256=?").run(error.message||'PDF 图注解析失败',new Date().toISOString(),paperId,sha256);
+  emitEvent('figures',paperId);
   throw error;
  }finally{
   if(outputDir)rmSync(outputDir,{recursive:true,force:true});
@@ -341,7 +366,9 @@ async function loadFulltext(db:DB,paperId:string,root:string){
  db.prepare("UPDATE fulltexts SET status='loading',error=NULL WHERE paper_id=?").run(paperId);
  try{
   const parsed=await fetchPMC(String(p.pmcid),String(p.pmid));
+  let oldPaths:string[]=[];
   db.exec('BEGIN IMMEDIATE');try{
+   oldPaths=collectFigurePaths(db,paperId);
    db.prepare("DELETE FROM figures WHERE paper_id=? AND origin='pmc'").run(paperId);
    for(const f of parsed.figures){const id=createHash('sha256').update(paperId+':'+f.id).digest('hex').slice(0,32);db.prepare("INSERT INTO figures(id,paper_id,position,label,caption,context,alt,image_url,source_url,origin) VALUES(?,?,?,?,?,?,?,?,?,'pmc')").run(id,paperId,f.position,f.label,f.caption,f.context,f.alt,f.image_url,f.source_url);}
    if(parsed.figures.length){
@@ -354,35 +381,50 @@ async function loadFulltext(db:DB,paperId:string,root:string){
    if(parsed.pdf_url)db.prepare('UPDATE papers SET pdf_url=? WHERE id=?').run(parsed.pdf_url,paperId);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
+  cleanupUnreferencedFigureFiles(db,root,oldPaths);
+  emitEvent('figures',paperId);
   void pumpFigures(db,root);
- }catch(e:any){db.prepare('UPDATE fulltexts SET status=?,error=? WHERE paper_id=?').run(e instanceof PMCUnavailable?'unavailable':'error',e.message,paperId);}
+ }catch(e:any){db.prepare('UPDATE fulltexts SET status=?,error=? WHERE paper_id=?').run(e instanceof PMCUnavailable?'unavailable':'error',e.message,paperId);emitEvent('figures',paperId);}
 }
 export async function pumpFigures(db:DB,root:string){
- if(figureWorkers.has(db))return;
- figureWorkers.add(db);
- try{for(;;){
-  const row:any=db.prepare(`SELECT f.*,p.pmcid,p.title,p.abstract,p.authors,p.published,p.updated,p.categories,p.url,p.pdf_url,p.source,p.journal,p.publication_date,p.indexed_at,p.doi,p.pub_types,p.full_text_url
-    FROM figures f JOIN papers p ON p.id=f.paper_id LEFT JOIN fulltexts t ON t.paper_id=f.paper_id
-    WHERE f.status='pending' AND (? OR f.image_path='') AND (f.analysis_requested=1 OR (${readingScope(db)}) OR (f.origin='pmc' AND t.paper_id IS NOT NULL AND t.automatic=0))
-    ORDER BY f.analysis_requested DESC,p.received_at DESC,p.published DESC,p.id DESC,f.position LIMIT 1`).get(Number(aiConfigured()));
-  if(!row)break;
-  db.prepare('UPDATE figures SET status=?,error=NULL WHERE id=?').run(row.image_path?'generating':'fetching',row.id);
-  try{
-   let data:Buffer,type:string;
-   if(row.image_path){data=readFileSync(storagePath(root,'data','figures',row.image_path));type=row.image_type;}
-   else{const url=new URL(row.image_url);if(url.protocol!=='https:'||url.username||url.password||url.port||!['cdn.ncbi.nlm.nih.gov','pmc.ncbi.nlm.nih.gov','pmc-oa-opendata.s3.amazonaws.com'].includes(url.hostname))throw new Error('主图地址不属于 PMC 图像服务');
-    const res=await fetch(url,{signal:AbortSignal.timeout(45000),redirect:'error'});if(!res.ok)throw new Error(`主图获取失败（HTTP ${res.status}）`);
-    data=Buffer.from(await res.arrayBuffer());if(data.length>20000000)throw new Error('单张图像超过 20MB，无法提交模型');
-    type=imageMimeType(data);
-    const md5=url.searchParams.get('md5');
-    if(md5&&createHash('md5').update(data).digest('hex')!==md5)throw new Error('主图内容校验失败');
-    mkdirSync(storagePath(root,'data','figures'),{recursive:true});writeFileSync(storagePath(root,'data','figures',row.id),data);
-    db.prepare("UPDATE figures SET image_path=?,image_type=?,status='pending' WHERE id=?").run(row.id,type,row.id);
-    continue;
+ let pool=figureWorkerPools.get(db);
+ if(!pool){pool=new Set();figureWorkerPools.set(db,pool);}
+ const runWorker=async()=>{
+  for(;;){
+   const row:any=db.prepare(`SELECT f.*,p.pmcid,p.title,p.abstract,p.authors,p.published,p.updated,p.categories,p.url,p.pdf_url,p.source,p.journal,p.publication_date,p.indexed_at,p.doi,p.pub_types,p.full_text_url
+     FROM figures f JOIN papers p ON p.id=f.paper_id LEFT JOIN fulltexts t ON t.paper_id=f.paper_id
+     WHERE f.status='pending' AND (? OR f.image_path='') AND (f.analysis_requested=1 OR (${readingScope(db)}) OR (f.origin='pmc' AND t.paper_id IS NOT NULL AND t.automatic=0))
+     ORDER BY CASE WHEN f.paper_id=? THEN 0 ELSE 1 END,f.analysis_requested DESC,p.received_at DESC,p.published DESC,p.id DESC,f.position LIMIT 1`).get(Number(aiConfigured()),priorityPaperId);
+   if(!row)break;
+   const claim=db.prepare("UPDATE figures SET status=?,error=NULL WHERE id=? AND status='pending'").run(row.image_path?'generating':'fetching',row.id);
+   if(!claim.changes)continue;
+   try{
+    let data:Buffer,type:string;
+    if(row.image_path){data=readFileSync(storagePath(root,'data','figures',row.image_path));type=row.image_type;}
+    else{const url=new URL(row.image_url);if(url.protocol!=='https:'||url.username||url.password||url.port||!['cdn.ncbi.nlm.nih.gov','pmc.ncbi.nlm.nih.gov','pmc-oa-opendata.s3.amazonaws.com'].includes(url.hostname))throw new Error('主图地址不属于 PMC 图像服务');
+     const res=await fetch(url,withProxy({signal:AbortSignal.timeout(45000),redirect:'error'}));if(!res.ok)throw new Error(`主图获取失败（HTTP ${res.status}）`);
+     data=Buffer.from(await res.arrayBuffer());if(data.length>20000000)throw new Error('单张图像超过 20MB，无法提交模型');
+     type=imageMimeType(data);
+     const md5=url.searchParams.get('md5');
+     if(md5&&createHash('md5').update(data).digest('hex')!==md5)throw new Error('主图内容校验失败');
+     mkdirSync(storagePath(root,'data','figures'),{recursive:true});writeFileSync(storagePath(root,'data','figures',row.id),data);
+     db.prepare("UPDATE figures SET image_path=?,image_type=?,status='pending' WHERE id=?").run(row.id,type,row.id);
+     emitEvent('figures',String(row.paper_id));
+     continue;
+    }
+    const paper=getPaper(db,row.paper_id)!;const model=activeAI().figure_model;
+    const analysis=await generateFigureAnalysis({...row,source_page:row.source_page||null},paper,{data,type});
+    db.prepare("UPDATE figures SET status='ready',analysis=?,error=NULL,model=?,generated_at=?,analysis_requested=0 WHERE id=?").run(JSON.stringify(analysis),model,new Date().toISOString(),row.id);
+    emitEvent('figures',String(row.paper_id));
+   }catch(e:any){
+    db.prepare("UPDATE figures SET status='error',error=?,analysis_requested=0 WHERE id=?").run(e.message,row.id);
+    emitEvent('figures',String(row.paper_id));
    }
-   const paper=getPaper(db,row.paper_id)!;const model=activeAI().figure_model;
-   const analysis=await generateFigureAnalysis({...row,source_page:row.source_page||null},paper,{data,type});
-   db.prepare("UPDATE figures SET status='ready',analysis=?,error=NULL,model=?,generated_at=?,analysis_requested=0 WHERE id=?").run(JSON.stringify(analysis),model,new Date().toISOString(),row.id);
-  }catch(e:any){db.prepare("UPDATE figures SET status='error',error=?,analysis_requested=0 WHERE id=?").run(e.message,row.id);}
- }}finally{figureWorkers.delete(db);}
+  }
+ };
+ while(pool.size<3){
+  const worker=runWorker().finally(()=>pool!.delete(worker));
+  pool.add(worker);
+ }
+ while(pool.size>0)await Promise.all([...pool]);
 }

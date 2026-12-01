@@ -43,6 +43,7 @@ export function connect(path:string) {
     UPDATE papers SET pmid=substr(id,6) WHERE id GLOB 'pmid:[0-9]*';
     COMMIT;`);
   if(!columns.has('in_library'))db.exec('ALTER TABLE papers ADD COLUMN in_library INTEGER NOT NULL DEFAULT 1');
+  db.exec('CREATE INDEX IF NOT EXISTS papers_inbox_received ON papers(archived,in_library,received_at DESC,id DESC); CREATE INDEX IF NOT EXISTS papers_unread_received ON papers(archived,in_library,is_read,received_at DESC,id DESC);');
   if(!columns.has('archive_origin')){
     db.exec(`BEGIN IMMEDIATE;
       ALTER TABLE papers ADD COLUMN archive_origin TEXT CHECK (archive_origin IN ('manual','quality','legacy'));
@@ -67,11 +68,13 @@ export function connect(path:string) {
   );
   db.exec(`CREATE TABLE IF NOT EXISTS pdf_documents(
     paper_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
-    sha256 TEXT NOT NULL,file_name TEXT NOT NULL,page_count INTEGER NOT NULL,pages TEXT NOT NULL,created_at TEXT NOT NULL);
+    sha256 TEXT NOT NULL,file_name TEXT NOT NULL,page_count INTEGER NOT NULL,pages TEXT NOT NULL,unreadable_pages TEXT,created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS paper_chats(
     id INTEGER PRIMARY KEY AUTOINCREMENT,paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
     sha256 TEXT NOT NULL,question TEXT NOT NULL,answer TEXT NOT NULL,model TEXT NOT NULL,created_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS paper_chats_document ON paper_chats(paper_id,sha256,id);`);
+  const pdfDocColumns=new Set(db.prepare('PRAGMA table_info(pdf_documents)').all().map(c=>String(c.name)));
+  if(!pdfDocColumns.has('unreadable_pages'))db.exec('ALTER TABLE pdf_documents ADD COLUMN unreadable_pages TEXT');
   const topicColumns=new Set(db.prepare('PRAGMA table_info(subscriptions)').all().map(c=>String(c.name)));
   for(const name of ['description','query_explanation'])if(!topicColumns.has(name))db.exec(`ALTER TABLE subscriptions ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
   db.exec(`CREATE TABLE IF NOT EXISTS fulltexts(paper_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'idle',error TEXT,source_url TEXT,license TEXT,pdf_url TEXT,fetched_at TEXT);

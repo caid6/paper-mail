@@ -1,6 +1,6 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {Upload,LoaderCircle,FileText,ExternalLink,FolderOpen} from 'lucide-react';
-import {api,paperPath} from './api';
+import {api,paperPath,subscribeEvents} from './api';
 import type {Paper} from './types';
 import type {DocumentState} from './PaperReading';
 import './desktop';
@@ -11,16 +11,27 @@ export function DownloadPaper({paper,currentModel,aiConfigured}:{paper:Paper;cur
  const input=useRef<HTMLInputElement>(null);
  useEffect(()=>{
   let active=true;
-  let timer:ReturnType<typeof setTimeout>;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  function isTerminal(next:DocumentState){
+   if(next.download.status==='ready')return ['ready','error','environment_required'].includes(next.document.status);
+   return ['needs_browser','unavailable','error','interrupted','environment_required'].includes(next.download.status);
+  }
   async function refresh(){
+   clearTimeout(timer);
    try{
     const next=await api<DocumentState>(paperPath(paper.id)+'/document');
-    if(active)setState(next);
-   }catch(e:any){if(active)setError(e.message);}
-   finally{if(active)timer=setTimeout(refresh,2500);}
+    if(!active)return;
+    setState(next);
+    if(!isTerminal(next))timer=setTimeout(()=>{if(active&&!document.hidden)void refresh();},5000);
+   }catch(e:any){
+    if(active){setError(e.message);timer=setTimeout(()=>{if(active&&!document.hidden)void refresh();},5000);}
+   }
   }
   void refresh();
-  return()=>{active=false;clearTimeout(timer);};
+  const unsub=subscribeEvents(ev=>{if(!ev.paperId||ev.paperId===paper.id)void refresh();});
+  const onVisible=()=>{if(!document.hidden)void refresh();};
+  document.addEventListener('visibilitychange',onVisible);
+  return()=>{active=false;clearTimeout(timer);unsub();document.removeEventListener('visibilitychange',onVisible);};
  },[paper.id]);
  async function upload(file:File|undefined){
   if(!file)return;setUploading(true);setError('');

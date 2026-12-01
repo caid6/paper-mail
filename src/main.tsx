@@ -2,7 +2,7 @@ import {useState,useEffect,useCallback,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Mail,Inbox,Star,Archive,Search,Plus,Settings,RefreshCw,ChevronLeft,ChevronRight,ChevronDown,Check,CheckCheck,X,LoaderCircle,Menu,SlidersHorizontal,ArrowUpRight,BookOpen,Keyboard,AlertCircle,CheckCircle2,LayoutList,MailOpen,Tags,Clock,HelpCircle} from 'lucide-react';
 import type {State,Paper,PageResult,PaperBrief} from './types';
-import {api,paperPath} from './api';
+import {api,paperPath,subscribeEvents} from './api';
 import {Reader} from './Reader';
 import {PaperImport,type ImportResult} from './PaperImport';
 import {PaperTopicEditor} from './PaperTopicEditor';
@@ -34,13 +34,25 @@ function App(){
  const closeModal=useCallback(()=>setModal(null),[]);
  useEffect(()=>{const t=setTimeout(()=>{setQuery(search);setPage(1);},250);return()=>clearTimeout(t);},[search]);
  const refresh=useCallback(async()=>{const seq=++requestRef.current;try{const params=new URLSearchParams({folder,filter,q:query,page:String(page),page_size:String(pageSize)});const [s,p]=await Promise.all([api<State>('/state'),api<PageResult>('/papers?'+params)]);if(seq!==requestRef.current)return;setState(s);setResult(p);setError('');setLoading(false);if(p.page!==page)setPage(p.page);const id=selectedRef.current;if(id){const detail=await api<Paper>(paperPath(id));if(selectedRef.current===id&&seq===requestRef.current)setPaper(detail);}}catch(e:any){if(seq===requestRef.current){setError(e.message);setLoading(false);}}},[folder,filter,query,page,pageSize]);
- useEffect(()=>{setLoading(true);void refresh();const t=setInterval(()=>void refresh(),6000);return()=>clearInterval(t);},[refresh]);
+ useEffect(()=>{
+  setLoading(true);
+  void refresh();
+  let debounceTimer:ReturnType<typeof setTimeout>|undefined;
+  const unsub=subscribeEvents(()=>{
+   clearTimeout(debounceTimer);
+   debounceTimer=setTimeout(()=>void refresh(),200);
+  });
+  const onVisible=()=>{if(!document.hidden)void refresh();};
+  document.addEventListener('visibilitychange',onVisible);
+  const t=setInterval(()=>{if(!document.hidden)void refresh();},15000);
+  return()=>{clearTimeout(debounceTimer);unsub();document.removeEventListener('visibilitychange',onVisible);clearInterval(t);};
+ },[refresh]);
  useEffect(()=>{if(state)setGuideOpen(!state.setup.complete);},[state?.setup.complete]);
  const dailyRun=state?.dailyRun,timezone=state?.settings.timezone;
  useEffect(()=>{if(!dailyRun?.finished_at||!timezone||dailyNoticeId.current===dailyRun.id)return;dailyNoticeId.current=dailyRun.id;if(dateInZone(dailyRun.finished_at,timezone)!==dateInZone(Date.now(),timezone))return;notify(dailyRun.status==='success'?`今日自动收取成功，PubMed 入库 ${dailyRun.added} 篇`:`今日自动收取失败：${dailyRun.error||'请检查服务状态'}`);},[dailyRun?.id,dailyRun?.status,dailyRun?.finished_at,dailyRun?.added,dailyRun?.error,timezone,notify]);
  useEffect(()=>{setChecked([]);listRef.current?.scrollTo({top:0});},[page,folder,filter,query,pageSize]);
  useEffect(()=>{if(!state)return;if(!state.setup.complete){setPaper(null);if(selected){setSelected(null);location.hash='';}return;}if(!selected){setPaper(null);return;}let alive=true;void api<Paper>(paperPath(selected)).then(p=>{if(alive)setPaper(p);}).catch(e=>notify(e.message));return()=>{alive=false;};},[selected,notify,state?.setup.complete]);
- const patch=useCallback(async(id:string,data:unknown)=>{try{const p=await api<Paper>(paperPath(id),'PATCH',data);if(selectedRef.current===id)setPaper(p);setResult(r=>({...r,items:r.items.map(x=>x.id===id?{...x,...p}:x)}));void refresh();return true;}catch(e:any){notify(e.message);return false;}},[refresh,notify]);
+ const patch=useCallback(async(id:string,data:unknown)=>{try{const p=await api<Paper>(paperPath(id),'PATCH',data);if(selectedRef.current===id)setPaper(p);setResult(r=>({...r,items:r.items.map(x=>x.id===id?{...x,...p}:x)}));if(data&&typeof data==='object'&&'archived'in data&&(data as {archived?:boolean}).archived===true){notify('已归档论文',()=>void patch(id,{archived:false}));}void refresh();return true;}catch(e:any){notify(e.message);return false;}},[refresh,notify]);
  const open=useCallback((p:PaperBrief)=>{setSelected(p.id);location.hash=encodeURIComponent(p.id);setMobileReader(true);if(!p.is_read)void patch(p.id,{is_read:true});},[patch]);
  function navigate(f:string){if(f!==folder){setResult(emptyPage);setLoading(true);}setFolder(f);setFilter('all');setPage(1);setSelected(null);setPaper(null);location.hash='';setMobileReader(false);setMobileNav(false);}
  function onImported({id,status,uploaded}:ImportResult){
@@ -54,7 +66,7 @@ function App(){
  const index=result.items.findIndex(p=>p.id===selected);
  const step=useCallback((d:number)=>{const i=result.items.findIndex(p=>p.id===selectedRef.current);const next=result.items[i+d];if(next)open(next);else if(d>0&&result.page<result.pages){queuedStep.current={page:result.page+1,edge:'first'};setPage(result.page+1);}else if(d<0&&result.page>1){queuedStep.current={page:result.page-1,edge:'last'};setPage(result.page-1);}},[result,open]);
  useEffect(()=>{const target=queuedStep.current;if(target&&target.page===result.page&&result.items.length){queuedStep.current=null;open(target.edge==='first'?result.items[0]:result.items[result.items.length-1]);}},[result,open]);
- useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(document.querySelector('.figure-reader[open],.paper-study'))return;if(modal||guideOpen)return;if(e.key==='Escape'){setMobileNav(false);setMobileReader(false);}if((e.target as HTMLElement).matches('input,textarea,select,[contenteditable=true]'))return;if(e.key==='/'){e.preventDefault();searchRef.current?.focus();}if(e.key==='j'||e.key==='k'){e.preventDefault();step(e.key==='j'?1:-1);}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[modal,guideOpen,step]);
+ useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(document.querySelector('.figure-reader[open],.paper-study'))return;if(modal||guideOpen)return;if(e.key==='Escape'){setMobileNav(false);setMobileReader(false);}if((e.target as HTMLElement).matches('input,textarea,select,[contenteditable=true]'))return;if(e.key==='/'){e.preventDefault();searchRef.current?.focus();}if(e.key==='j'||e.key==='k'){e.preventDefault();step(e.key==='j'?1:-1);}const current=paper||result.items.find(x=>x.id===selectedRef.current);if(current&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(e.key==='s'){e.preventDefault();void patch(current.id,{starred:!current.starred});}else if(e.key==='e'){e.preventDefault();void patch(current.id,{archived:!current.archived});}else if(e.key==='u'){e.preventDefault();void patch(current.id,{is_read:!current.is_read});}}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[modal,guideOpen,step,paper,result.items,patch]);
  const hasEnabledTopics=!!state?.subscriptions.some(topic=>topic.enabled);
  const dismissGuide=useCallback(async()=>{
   if(guideSaving)return;
@@ -70,7 +82,7 @@ function App(){
   setModal('settings');
  }
  async function sync(){if(!hasEnabledTopics){setModal('topics');return;}setBusy(true);try{await api('/sync','POST');await refresh();notify('已开始从 PubMed 收取，完成后会显示结果');}catch(e:any){notify(e.message);}finally{setBusy(false);}}
- async function bulk(action:string){try{await api('/papers/bulk','POST',{ids:checked,action});setChecked([]);await refresh();notify('已更新选中论文');}catch(e:any){notify(e.message);}}
+ async function bulk(action:string){const targetIds=[...checked];try{await api('/papers/bulk','POST',{ids:targetIds,action});setChecked([]);await refresh();if(action==='archive'){notify(`已归档 ${targetIds.length} 篇论文`,()=>{void api('/papers/bulk','POST',{ids:targetIds,action:'restore'}).then(()=>refresh());});}else notify('已更新选中论文');}catch(e:any){notify(e.message);}}
  const archiveView=folder==='archive'||folder==='removed';
  const title=folder.startsWith('sub:')?state?.subscriptions.find(s=>s.id===folder.slice(4))?.name:({inbox:'收件箱',unread:'未读论文',starred:'星标收藏',archive:'已归档',removed:'移出记录'} as Record<string,string>)[folder];
 

@@ -99,7 +99,16 @@ export function listPapers(db:DB,opts:ListOptions){
  const rows=db.prepare(`SELECT p.id,p.title,p.title_zh,p.title_status,p.journal,p.publication_date,p.published,p.indexed_at,p.received_at,p.is_read,p.starred,(p.archived=1 OR p.in_library=0) AS archived,p.in_library,p.archive_origin,p.digest_status,p.source,p.pmcid,p.impact_factor,p.jif_label,p.jif_status,p.cas_zone,p.metric_year,p.metric_edition,p.metric_match
    FROM papers p WHERE ${sqlWhere}
    ORDER BY p.received_at DESC,p.id DESC LIMIT ? OFFSET ?`).all(...args,opts.page_size,(page-1)*opts.page_size);
- const topics=db.prepare('SELECT s.id,s.name,s.color FROM subscriptions s JOIN paper_subscriptions ps ON ps.subscription_id=s.id WHERE ps.paper_id=? ORDER BY s.rowid');
+ const topicsByPaper=new Map<string,{id:string;name:string;color:string}[]>();
+ if(rows.length){
+  const placeholders=rows.map(()=>'?').join(',');
+  const topicRows=db.prepare(`SELECT ps.paper_id,s.id,s.name,s.color FROM subscriptions s JOIN paper_subscriptions ps ON ps.subscription_id=s.id WHERE ps.paper_id IN (${placeholders}) ORDER BY s.rowid`).all(...rows.map(r=>String(r.id))) as {paper_id:string;id:string;name:string;color:string}[];
+  for(const topic of topicRows){
+   const existing=topicsByPaper.get(topic.paper_id);
+   const entry={id:topic.id,name:topic.name,color:topic.color};
+   if(existing)existing.push(entry);else topicsByPaper.set(topic.paper_id,[entry]);
+  }
+ }
  const configured=aiConfigured();
  const items=rows.map(row=>({
   ...row,
@@ -111,7 +120,7 @@ export function listPapers(db:DB,opts:ListOptions){
   received_at:String(row.received_at),
   in_library:Number(row.in_library),
   archive_origin:row.archive_origin,
-  subscriptions:topics.all(String(row.id)),
+  subscriptions:topicsByPaper.get(String(row.id))||[],
  }));
  return {items,total,page,page_size:opts.page_size,pages};
 }

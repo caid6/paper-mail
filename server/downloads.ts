@@ -4,6 +4,7 @@ import {existsSync,readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import type {DB} from './core.ts';
+import {emitEvent} from './events.ts';
 import {downloadScope} from './reading-scope.ts';
 import {fetchPMCManifest} from './pmc.ts';
 import {scriptPath,storagePath} from './storage-paths.ts';
@@ -71,6 +72,7 @@ export async function pumpDownloads(db:DB,root:string,onReady?:()=>void){
   if(!paper)break;
   const id=String(paper.id);
   db.prepare("UPDATE downloads SET status='running' WHERE paper_id=?").run(id);
+  emitEvent('document',id);
   try{
    const dir=storagePath(root,'data','downloads',id.replace('pmid:',''));mkdirSync(dir,{recursive:true});
    const note=path.join(dir,'manual-handoff.json');if(existsSync(note))unlinkSync(note);
@@ -91,7 +93,8 @@ export async function pumpDownloads(db:DB,root:string,onReady?:()=>void){
       WHERE fulltexts.status NOT IN ('ready','loading')`).run(id);
     onReady?.();
    }
-  }catch(e:any){db.prepare("UPDATE downloads SET status='error',error=?,completed_at=? WHERE paper_id=?").run(e.message,new Date().toISOString(),id);}
+   emitEvent('document',id);
+  }catch(e:any){db.prepare("UPDATE downloads SET status='error',error=?,completed_at=? WHERE paper_id=?").run(e.message,new Date().toISOString(),id);emitEvent('document',id);}
  }}finally{working.delete(db);}
 }
 export function downloadedPath(db:DB,root:string,id:string){const row:any=db.prepare("SELECT file_name FROM downloads WHERE paper_id=? AND status='ready'").get(id);if(!row?.file_name)return null;const dir=storagePath(root,'data','downloads',id.replace('pmid:',''));const file=path.resolve(dir,row.file_name);return path.dirname(file)===dir&&existsSync(file)?file:null;}

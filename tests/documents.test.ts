@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {upsertPaper} from '../server/core.ts';
 import {connectTestLibrary as connect} from './helpers/library.ts';
-import {uploadDocument,documentState,ensureDocument,chatHistory,askDocument} from '../server/documents.ts';
+import {uploadDocument,documentState,ensureDocument,chatHistory,askDocument,askDocumentStream,saveUploadedDocument} from '../server/documents.ts';
 
 const paper={id:'pmid:777',source:'pubmed',title:'Clinical foundation models',doi:'10.1234/testing',abstract:'Abstract only',authors:[],categories:[],published:'2026-11-20',updated:'2026-11-20',url:'https://pubmed.ncbi.nlm.nih.gov/777/',pdf_url:''};
 function fixture(){
@@ -96,5 +96,37 @@ test('全文问答直接使用普通 API 对话，完整发送长正文和历史
   await assert.rejects(askDocument(f.db,paper.id,'请继续分析。',config),/长度上限/);
   assert.equal(chatHistory(f.db,paper.id).length,1);
   assert.equal((await askDocument(f.db,paper.id,'请继续分析。',config)).length,2);
+ }finally{globalThis.fetch=original;f.close();}
+});
+
+test('流式问答按增量推送并持久化，重新上传新 PDF 清理旧孤儿文件',async()=>{
+ const f=fixture();const original=globalThis.fetch;
+ try{
+  const firstState:any=await uploadDocument(f.db,f.root,paper.id,f.bytes);
+  assert.deepEqual(firstState.document.unreadable_pages,[2]);
+  const storedDoc:any=f.db.prepare('SELECT unreadable_pages FROM pdf_documents WHERE paper_id=?').get(paper.id);
+  assert.equal(storedDoc.unreadable_pages,'[2]');
+  const firstFile=String(f.db.prepare('SELECT file_name FROM downloads WHERE paper_id=?').get(paper.id)!.file_name);
+  const newBytes=Buffer.concat([f.bytes,Buffer.from('\n% updated copy\n')]);
+  saveUploadedDocument(f.db,f.root,paper.id,newBytes,[{page:1,text:'Updated text'}]);
+  const secondFile=String(f.db.prepare('SELECT file_name FROM downloads WHERE paper_id=?').get(paper.id)!.file_name);
+  assert.notEqual(secondFile,firstFile);
+  assert.deepEqual(readdirSync(path.join(f.root,'data','downloads','777')),[secondFile]);
+
+  const encoder=new TextEncoder();
+  const config={provider:'compatible' as const,base_url:'https://models.example/v1',model:'selected-model',figure_model:'vision',key:'test'};
+  globalThis.fetch=async()=>new Response(new ReadableStream<Uint8Array>({
+   start(c){
+    c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"流式"}}]}\n\n'));
+    c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"回答"},"finish_reason":"stop"}]}\n\n'));
+    c.enqueue(encoder.encode('data: [DONE]\n\n'));
+    c.close();
+   }
+  }),{status:200,headers:{'content-type':'text/event-stream'}});
+  const chunks:string[]=[];
+  const history=await askDocumentStream(f.db,paper.id,'总结研究',chunk=>chunks.push(chunk),config);
+  assert.deepEqual(chunks,['流式','回答']);
+  assert.equal(history.length,1);
+  assert.equal(history[0].answer,'流式回答');
  }finally{globalThis.fetch=original;f.close();}
 });

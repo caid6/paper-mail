@@ -1323,6 +1323,12 @@ svg {
   line-height: 1.8;
   color: #96a6c0;
 }
+.citation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 8px;
+}
 .notes-content h2 {
   font-size: 16px;
   font-weight: 500;
@@ -1782,6 +1788,16 @@ svg {
 }
 .export-card:hover {
   background: #f1f6ff;
+}
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.export-card.compact {
+  padding: 13px 15px;
+  gap: 11px;
 }
 .dedup-note {
   border-top: 1px solid var(--line);

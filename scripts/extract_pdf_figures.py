@@ -42,16 +42,18 @@ def extract(request):
             label = "Figure " + match.group("number")
             captions.append({"label": label, "caption": text})
 
-        for caption_index, caption in enumerate(captions):
-            image = output / f"page-{page_index + 1:04d}-figure-{caption_index + 1:03d}.png"
-            page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False).save(image)
-            figures.append({
-                **caption,
-                "context": context,
-                "alt": caption["caption"],
-                "page": page_index + 1,
-                "file": image.name,
-            })
+        if captions:
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(2.5, 2.5), alpha=False)
+            for caption_index, caption in enumerate(captions):
+                image = output / f"page-{page_index + 1:04d}-figure-{caption_index + 1:03d}.png"
+                pixmap.save(image)
+                figures.append({
+                    **caption,
+                    "context": context,
+                    "alt": caption["caption"],
+                    "page": page_index + 1,
+                    "file": image.name,
+                })
 
     return {"figures": figures, "pages": len(document)}
 

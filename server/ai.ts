@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {digestSchema,type PaperInput,type Digest} from './core.ts';
+import {withProxy} from './http.ts';
 export type AIConfig={provider:'gemini'|'compatible';base_url:string;model:string;figure_model:string;key:string};
 const geminiBaseUrl='https://generativelanguage.googleapis.com/v1beta';
 export function activeAI():AIConfig{
@@ -43,10 +44,39 @@ export function resolveAI(draft:z.infer<typeof aiServiceSchema>&Partial<Pick<AIC
  if(changed&&!draft.key)throw new Error('切换模型服务时，请填写对应服务的 API Key');
  return {...previous,...draft,base_url,key:draft.key||previous.key};
 }
-async function modelFetch(url:string,options:RequestInit){try{return await fetch(url,options);}catch(e:any){throw new Error('模型服务请求未连接成功：'+(e.cause?.code||e.name||'网络错误'));}}
+async function modelFetch(url:string,options:RequestInit){try{return await fetch(url,withProxy(options));}catch(e:any){if(e?.name==='AbortError')throw e;throw new Error('模型服务请求未连接成功：'+(e.cause?.code||e.name||'网络错误'));}}
+function sanitizeErrorDetail(raw:string):string{
+ let detail=raw.trim();
+ if(!detail)return '';
+ try{
+  const parsed=JSON.parse(detail);
+  const msg=parsed?.error?.message??parsed?.message;
+  if(typeof msg==='string'&&msg.trim())detail=msg.trim();
+ }catch{}
+ detail=detail
+  .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi,'Bearer [REDACTED]')
+  .replace(/\b(?:sk|AIza)[A-Za-z0-9._\-]{8,}\b/g,'[REDACTED]')
+  .replace(/\s+/g,' ')
+  .trim();
+ return detail.length>200?detail.slice(0,200)+'…':detail;
+}
+async function assertModelOk(res:Response){
+ if(!res.ok){
+  const reasons:Record<number,string>={400:'该服务不支持当前参数或模型，请检查配置',401:'API Key 无效',403:'没有该模型的访问权限',404:'模型或服务地址不可用',429:'请求频率或可用额度不足',503:'模型服务繁忙'};
+  const raw=await res.text().catch(()=>'');
+  const detail=sanitizeErrorDetail(raw);
+  const base=`AI 请求失败（HTTP ${res.status}）：${reasons[res.status]||'模型服务出现错误'}`;
+  throw new Error(detail&&detail!=='{}'?`${base}（${detail}）`:base);
+ }
+}
 async function checked(res:Response){
- if(!res.ok){const reasons:Record<number,string>={400:'该服务不支持当前参数或模型，请检查配置',401:'API Key 无效',403:'没有该模型的访问权限',404:'模型或服务地址不可用',429:'请求频率或可用额度不足',503:'模型服务繁忙'};throw new Error(`AI 请求失败（HTTP ${res.status}）：${reasons[res.status]||'模型服务出现错误'}`);}
+ await assertModelOk(res);
  return res.json() as Promise<any>;
+}
+export function extractJsonText(raw:string):string{
+ const trimmed=raw.trim();
+ const fenced=trimmed.match(/^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i);
+ return fenced?fenced[1].trim():trimmed;
 }
 export type ChatMessage={role:'user'|'assistant';content:string};
 export async function textCompletion(instruction:string,messages:ChatMessage[],config:AIConfig=activeAI()):Promise<string>{
@@ -66,6 +96,106 @@ export async function textCompletion(instruction:string,messages:ChatMessage[],c
  if(typeof result!=='string'||!result.trim())throw new Error('模型没有返回有效回答');
  return result.trim();
 }
+async function readSseEvents(body:ReadableStream<Uint8Array>,onPayload:(data:string)=>void){
+ const reader=body.getReader();
+ const decoder=new TextDecoder();
+ let buffer='';
+ let dataLines:string[]=[];
+ const flushEvent=()=>{
+  if(!dataLines.length)return;
+  const joined=dataLines.join('\n').trim();
+  dataLines=[];
+  if(joined&&joined!=='[DONE]')onPayload(joined);
+ };
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)break;
+   buffer+=decoder.decode(value,{stream:true});
+   let nlIndex:number;
+   while((nlIndex=buffer.indexOf('\n'))>=0){
+    const line=buffer.slice(0,nlIndex).replace(/\r$/,'');
+    buffer=buffer.slice(nlIndex+1);
+    if(line===''){flushEvent();continue;}
+    if(line.startsWith(':'))continue;
+    if(line.startsWith('data:'))dataLines.push(line.slice(5).trimStart());
+   }
+  }
+  const rest=decoder.decode();
+  if(rest)buffer+=rest;
+  for(const rawLine of buffer.split('\n')){
+   const line=rawLine.replace(/\r$/,'');
+   if(line===''){flushEvent();continue;}
+   if(line.startsWith(':'))continue;
+   if(line.startsWith('data:'))dataLines.push(line.slice(5).trimStart());
+  }
+  flushEvent();
+ }finally{reader.releaseLock();}
+}
+export async function textCompletionStream(instruction:string,messages:ChatMessage[],onDelta:(chunk:string)=>void,config:AIConfig=activeAI(),signal?:AbortSignal):Promise<string>{
+ if(!aiConfigured(config))throw new Error('请先在设置 → API 与模型中配置服务地址、API Key 和模型');
+ const combinedSignal=signal?AbortSignal.any([AbortSignal.timeout(180000),signal]):AbortSignal.timeout(180000);
+ let fullText='';
+ if(config.provider==='compatible'){
+  const res=await modelFetch(config.base_url+'/chat/completions',{method:'POST',signal:combinedSignal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.key},body:JSON.stringify({model:config.model,messages:[{role:'system',content:instruction},...messages],max_tokens:20000,stream:true})});
+  await assertModelOk(res);
+  const contentType=res.headers.get('content-type')||'';
+  if(contentType.includes('application/json')||!res.body){
+   const data=await res.json();
+   const choice=data.choices?.[0];
+   if(choice?.finish_reason!=='stop')throw new Error(choice?.finish_reason==='length'?'模型输出达到长度上限，请缩小问题范围后重试':'模型未完成回答，请检查模型服务');
+   const content=choice.message?.content;
+   if(typeof content!=='string'||!content.trim())throw new Error('模型没有返回有效回答');
+   onDelta(content);
+   return content.trim();
+  }
+  let finishReason='';
+  await readSseEvents(res.body,payload=>{
+   let parsed:any;
+   try{parsed=JSON.parse(payload);}catch{return;}
+   const choice=parsed?.choices?.[0];
+   if(!choice)return;
+   if(choice.finish_reason)finishReason=String(choice.finish_reason);
+   const chunk=choice.delta?.content;
+   if(typeof chunk==='string'&&chunk){
+    fullText+=chunk;
+    onDelta(chunk);
+   }
+  });
+  if(finishReason==='length')throw new Error('模型输出达到长度上限，请缩小问题范围后重试');
+  if(finishReason&&finishReason!=='stop')throw new Error('模型未完成回答，请检查模型服务');
+ }else{
+  const res=await modelFetch(config.base_url+`/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:combinedSignal,headers:{'Content-Type':'application/json','x-goog-api-key':config.key},body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:20000}})});
+  await assertModelOk(res);
+  const contentType=res.headers.get('content-type')||'';
+  if(contentType.includes('application/json')||!res.body){
+   const data=await res.json();
+   const candidate=data.candidates?.[0];
+   if(candidate?.finishReason!=='STOP')throw new Error(candidate?.finishReason==='MAX_TOKENS'?'模型输出达到长度上限，请缩小问题范围后重试':'模型未完成回答，请检查模型服务');
+   const content=candidate.content?.parts?.filter((p:any)=>!p.thought).map((p:any)=>p.text||'').join('')||'';
+   if(!content.trim())throw new Error('模型没有返回有效回答');
+   onDelta(content);
+   return content.trim();
+  }
+  let finishReason='';
+  await readSseEvents(res.body,payload=>{
+   let parsed:any;
+   try{parsed=JSON.parse(payload);}catch{return;}
+   const candidate=parsed?.candidates?.[0];
+   if(!candidate)return;
+   if(candidate.finishReason)finishReason=String(candidate.finishReason);
+   const chunk=candidate.content?.parts?.filter((p:any)=>!p.thought).map((p:any)=>p.text||'').join('')||'';
+   if(chunk){
+    fullText+=chunk;
+    onDelta(chunk);
+   }
+  });
+  if(finishReason==='MAX_TOKENS')throw new Error('模型输出达到长度上限，请缩小问题范围后重试');
+  if(finishReason&&finishReason!=='STOP')throw new Error('模型未完成回答，请检查模型服务');
+ }
+ if(!fullText.trim())throw new Error('模型没有返回有效回答');
+ return fullText.trim();
+}
 export async function jsonCompletion<T>(schema:z.ZodType<T>,instruction:string,evidence:unknown,options:{config?:AIConfig;model?:string;maxOutputTokens?:number;compatibleFormat?:'json_object';image?:{data:Buffer;type:string}}={}):Promise<T>{
  const config=options.config||activeAI();if(!aiConfigured(config))throw new Error('请先在设置 → API 与模型中配置服务地址、API Key 和模型');
  const {$schema,...outputSchema}=z.toJSONSchema(schema);
@@ -83,7 +213,7 @@ export async function jsonCompletion<T>(schema:z.ZodType<T>,instruction:string,e
   const data=await checked(await modelFetch(config.base_url+`/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',signal:AbortSignal.timeout(120000),headers:{'Content-Type':'application/json','x-goog-api-key':config.key},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts}],generationConfig:{temperature:0.2,responseMimeType:'application/json',responseJsonSchema:outputSchema,maxOutputTokens}})}));
   if(data.candidates?.[0]?.finishReason!=='STOP')throw new Error('模型未完整输出（'+(data.candidates?.[0]?.finishReason||'未知结束原因')+'），请检查模型服务');result=data.candidates[0].content?.parts?.filter((x:any)=>!x.thought).map((x:any)=>x.text||'').join('');
  }
- if(!result)throw new Error('模型没有返回有效内容');let parsed:unknown;try{parsed=JSON.parse(result);}catch{throw new Error('模型没有返回有效 JSON，请重新生成或检查模型配置');}const validated=schema.safeParse(parsed);if(!validated.success)throw new Error('模型返回的内容结构不完整，请重新生成或检查模型配置');return validated.data;
+ if(!result)throw new Error('模型没有返回有效内容');let parsed:unknown;try{parsed=JSON.parse(extractJsonText(result));}catch{throw new Error('模型没有返回有效 JSON，请重新生成或检查模型配置');}const validated=schema.safeParse(parsed);if(!validated.success)throw new Error('模型返回的内容结构不完整，请重新生成或检查模型配置');return validated.data;
 }
 const digestInstruction='你是严谨的中文生物医学论文阅读助手。仅依据给出的标题、作者摘要和元数据，生成简体中文导读。禁止编造数据、实验、指标、代码链接或结论，保留作者原始数字与限定条件。相关性不能写成因果。说明研究场景、设计、数据来源和验证方法。涉及临床应用时，区分内部验证、外部验证、前瞻性评估及真实临床获益。摘要未报告的信息明确标注，不能假装读过全文，不能把模型性能等同于临床有效性。title_zh准确翻译标题；one_liner不超过60字；summary为150至250字通俗概要；problem解释研究问题；method解释设计与方法；findings列出2至4条摘要支持的发现；limitations列出1至3条证据边界和全文核查问题，不把推测写成已证实缺陷；reading_advice建议进一步阅读的章节。';
 export function generateDigest(p:PaperInput,config:AIConfig=activeAI()):Promise<Digest>{return jsonCompletion(digestSchema,digestInstruction,{title:p.title,abstract:p.abstract,authors:p.authors,published:p.publication_date||p.published,journal:p.journal,publication_types:p.pub_types},{config});}
@@ -120,10 +250,10 @@ export async function listModels(config:AIConfig){
  return [...new Set(models)].sort();
 }
 export const figureAnalysisSchema=z.object({
- title_zh:z.string().min(1).max(50),
- takeaway:z.string().min(1).max(240),
- overview:z.string().min(1).max(500),
- panels:z.array(z.object({label:z.string().min(1).max(40),explanation:z.string().min(1).max(450)})),
+ title_zh:z.string().min(1).max(120),
+ takeaway:z.string().min(1).max(600),
+ overview:z.string().min(1).max(1500),
+ panels:z.array(z.object({label:z.string().min(1).max(80),explanation:z.string().min(1).max(1200)})),
 });
 const figureInstruction=`你是医学论文图表解读者。请像一位熟悉研究、愿意耐心讲清楚的同事一样，帮助读者一边看图一边理解作者展示了什么、图中证据支持什么。依据实际图像、作者图注、论文摘要及正文引用段落，用自然、准确、易懂的中文写解读。
 
