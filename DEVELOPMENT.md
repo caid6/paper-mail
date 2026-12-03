@@ -356,7 +356,8 @@ npm run build
 - 修复部分论文上传失败：pypdf 7.2.0 遇到字体描述符同时包含 `/FontFile` 与 `/FontFile3` 时会抛出异常，导致 PDF 未能进入解析和入库流程。
 - 全文逐页提取及 DOI/完整题名核验改用已内置的 PyMuPDF；保留文件路径校验、文献身份核对、页数限制和扫描件无 OCR 的行为。
 - 新增含重复字体字段的 PDF 回归样例，并修正测试 PDF 的对象引用。83 项 Node 测试、13 项 Python 测试、TypeScript/Vite 生产构建及 Apple Silicon DMG 校验通过。
-- Apple Silicon DMG 已生成；Windows 安装包由 GitHub Actions 构建。GitHub 发布及本机服务状态在部署后补记。
+- Apple Silicon DMG 与 Windows x64 安装包均已生成并通过相应校验；GitHub Actions 的 Windows 安装包冒烟检查通过。GitHub Release `v2.18.2` 已发布，附两个安装包与 SHA-256 文件。
+- 本机 LaunchAgent 已重启；`/api/health` 返回 200，`/api/state` 确认四项初始化完成且 PDF 环境可用。测试未调用用户配置的模型 API。
 
 ### 2.18.1（2026-12-01）
 
