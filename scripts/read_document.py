@@ -2,29 +2,35 @@
 import json
 import sys
 from pathlib import Path
-from pypdf import PdfReader
-from pdf_identity import verify_pdf
+import pymupdf
+from pdf_identity import validate_pdf_path, verify_document
 
 
 def extract_document(file: Path, doi: str, title: str, verify_identity: bool = True) -> dict:
-    reader = PdfReader(file)
-    checked = verify_pdf(file, file.parent, doi, title) if verify_identity else {
-        "pages": len(reader.pages),
-        "identity": "unverified",
-    }
-    if len(reader.pages) > 1000:
-        raise ValueError("PDF 超过 1000 页，请上传论文正文文件")
-    pages = [{"page": index + 1, "text": page.extract_text() or ""} for index, page in enumerate(reader.pages)]
-    metadata = reader.metadata
-    return {
-        **checked,
-        "pages": pages,
-        "metadata": {
-            "title": str(metadata.title or "").strip() if metadata else "",
-            "author": str(metadata.author or "").strip() if metadata else "",
-            "subject": str(metadata.subject or "").strip() if metadata else "",
-        },
-    }
+    resolved = validate_pdf_path(file, file.parent)
+    with pymupdf.open(resolved) as document:
+        if document.page_count > 1000:
+            raise ValueError("PDF 超过 1000 页，请上传论文正文文件")
+        checked = verify_document(document, doi, title) if verify_identity else {
+            "pages": document.page_count,
+            "identity": "unverified",
+        }
+        if not document.page_count:
+            raise ValueError("PDF 没有可读页面")
+        pages = [
+            {"page": page_number, "text": page.get_text("text") or ""}
+            for page_number, page in enumerate(document, start=1)
+        ]
+        metadata = document.metadata or {}
+        return {
+            **checked,
+            "pages": pages,
+            "metadata": {
+                "title": str(metadata.get("title") or "").strip(),
+                "author": str(metadata.get("author") or "").strip(),
+                "subject": str(metadata.get("subject") or "").strip(),
+            },
+        }
 
 
 if __name__ == "__main__":

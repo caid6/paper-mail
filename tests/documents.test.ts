@@ -19,10 +19,13 @@ function fixture(){
   'from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject',
   'writer=PdfWriter()','page=writer.add_blank_page(width=600,height=800)',
   "font=DictionaryObject({NameObject('/Type'):NameObject('/Font'),NameObject('/Subtype'):NameObject('/Type1'),NameObject('/BaseFont'):NameObject('/Helvetica')})",
-  "page[NameObject('/Resources')]=DictionaryObject({NameObject('/Font'):DictionaryObject({NameObject('/F1'):font})})",
+  "font_resource=writer._add_object(font)",
+  "font_dictionary=writer._add_object(DictionaryObject({NameObject('/F1'):font_resource}))",
+  "resources=writer._add_object(DictionaryObject({NameObject('/Font'):font_dictionary}))",
+  "page[NameObject('/Resources')]=resources",
   'stream=DecodedStreamObject()',
   "stream.set_data(b'BT /F1 12 Tf 20 740 Td (Clinical foundation models. DOI: 10.1234/testing) Tj 0 -20 Td (Methods included 100 patients.) Tj ET')",
-  "page[NameObject('/Contents')]=stream",
+  "page[NameObject('/Contents')]=writer._add_object(stream)",
   "writer.add_metadata({'/Title':'Clinical foundation models'})",'writer.add_blank_page(width=600,height=800)','buffer=io.BytesIO()','writer.write(buffer)','sys.stdout.buffer.write(buffer.getvalue())',
  ].join('\n')]);
  return {db,root,bytes,close(){db.close();rmSync(root,{force:true,recursive:true});}};

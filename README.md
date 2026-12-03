@@ -4,7 +4,7 @@
 
 研邮是一个在自己电脑上运行的 PubMed 文献收件箱，适合需要持续跟进专科研究的临床医生、研究生和生物医学研究者。设好关注的课题和期刊，每天打开收件箱就能看有哪些新论文。
 
-[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.1/Paper-mail-2.18.1-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.1/Paper-mail-2.18.1-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
+[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
 
 [![研邮主界面，左侧是研究方向和文件夹，中间是论文收件箱，右侧是论文摘要和 PDF 阅读入口](docs/images/paper-mail-inbox.webp)](docs/images/paper-mail-inbox.webp)
 
@@ -20,9 +20,9 @@
 
 ## 安装与启动
 
-**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.18.1 安装包](https://github.com/caid6/paper-mail/releases/download/v2.18.1/Paper-mail-2.18.1-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
+**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.18.2 安装包](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
 
-此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.18.1)
+此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.18.2)
 
 **本机网页版。** 需要 **Node.js 22.13+**；PDF 处理还需要 **Python 3.11+** 及 PDF 依赖。[Node.js 下载](https://nodejs.org/en/download) · [Python 下载](https://www.python.org/downloads/macos/)
 
@@ -37,7 +37,7 @@ npm run desktop:dist
 
 ### Windows 桌面版
 
-[下载 Paper-mail 2.18.1 安装包（Windows x64）](https://github.com/caid6/paper-mail/releases/download/v2.18.1/Paper-mail-2.18.1-Setup-x64.exe)。安装后无需另装 Node.js 或 Python。
+[下载 Paper-mail 2.18.2 安装包（Windows x64）](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-Setup-x64.exe)。安装后无需另装 Node.js 或 Python。
 
 在 Windows 机器安装 [Node.js 22.13+](https://nodejs.org/en/download) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，然后在项目目录执行：
 
@@ -46,7 +46,7 @@ npm ci
 npm run desktop:dist:win
 ```
 
-安装包生成在 `release/Paper-mail-2.18.1-Setup-x64.exe`。打包过程会下载并内置 Python 3.12、PyMuPDF、pypdf 和证书，安装后的用户无需另装 Python。开发时可运行 `npm run desktop:dev`；若需要 PDF 处理，先安装 Python 3.11+ 并运行 `npm run setup:python`。Windows 桌面版的文献库、PDF 和模型配置默认保存在 `%APPDATA%/Paper-mail`，也可以在「设置 → 数据与导出」迁移到其他文件夹。当前构建未配置 Windows 代码签名，内部测试时系统可能显示未知发布者提示。
+安装包生成在 `release/Paper-mail-2.18.2-Setup-x64.exe`。打包过程会下载并内置 Python 3.12、PyMuPDF、pypdf 和证书，安装后的用户无需另装 Python。开发时可运行 `npm run desktop:dev`；若需要 PDF 处理，先安装 Python 3.11+ 并运行 `npm run setup:python`。Windows 桌面版的文献库、PDF 和模型配置默认保存在 `%APPDATA%/Paper-mail`，也可以在「设置 → 数据与导出」迁移到其他文件夹。当前构建未配置 Windows 代码签名，内部测试时系统可能显示未知发布者提示。
 
 ```sh
 mkdir -p ~/Applications
