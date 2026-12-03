@@ -19,6 +19,8 @@ Paper-mail 是一个运行在本机的 PubMed 文献收件箱。它按用户设�
 
 - 源码版本：`2.18.3`
 - 运行地址：<http://127.0.0.1:4317>
+- 本机网页版 LaunchAgent 已运行 2.18.3；`/api/health` 返回 200，`/api/state` 显示模型已配置、PDF 环境可用且四项初始化均完成。
+- 本机 macOS「应用程序」已运行 2.18.3；桌面 API 返回 200，内置 PDF 运行环境正常。
 - 技术栈：React 19 + TypeScript + Vite；Node.js + Express 5；Node 内置 SQLite。
 - 全文准备在建库、收信或手动添加论文后由本机服务自动派发。PDF 下载、全页文本解析、PMC 正文、Nature 公开文章图表和 PDF 主图解读分别排队，不同全文来源独立推进。升级时也会派发当前邮箱未准备或此前失败的文献。
 - 论文详情支持多选研究方向和纠正归类。手动修改按论文与方向分别保存，在重新检索、初始化和相关性质控中优先应用。
@@ -358,7 +360,9 @@ npm run build
 - 使用用户提供的 28 页论文 PDF 进行非持久化实测：题名和 DOI 核对通过，摘要验证通过；测试未写入文献库。
 - 84 项 Node 测试、13 项 Python 测试和 TypeScript/Vite 生产构建通过。
 - Apple Silicon DMG 通过 `hdiutil verify`。本机「应用程序」已更新至 2.18.3 并启动；桌面 API 返回 200，四项初始化完成、AI 配置和 PDF 运行环境均可用。
-- 用桌面版内置的 Python 3.12 与 PyMuPDF 1.28.2 解析这份 PDF，成功提取全部 28 页。网页服务和 GitHub Release 的更新状态待本轮交接完成后补记。
+- 用桌面版内置的 Python 3.12 与 PyMuPDF 1.28.2 解析这份 PDF，成功提取全部 28 页。再用本机模型完成题名、DOI 与摘要验证；测试未写入文献库。
+- 本机网页版已同步到修复代码并重启；`/api/health` 返回 200，四项初始化、模型配置和 PDF 环境正常。
+- GitHub Release `v2.18.3` 已发布 macOS Apple Silicon DMG 与 SHA-256 文件。Windows x64 构建和冒烟检查通过，但该版 Release 暂未附 Windows 安装包；README 继续链接可用的 2.18.2 Windows 安装包。
 
 ### 2.18.2（2026-12-03）
 
