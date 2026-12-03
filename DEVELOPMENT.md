@@ -357,7 +357,8 @@ npm run build
 - 全文逐页提取及 DOI/完整题名核验改用已内置的 PyMuPDF；保留文件路径校验、文献身份核对、页数限制和扫描件无 OCR 的行为。
 - 新增含重复字体字段的 PDF 回归样例，并修正测试 PDF 的对象引用。83 项 Node 测试、13 项 Python 测试、TypeScript/Vite 生产构建及 Apple Silicon DMG 校验通过。
 - Apple Silicon DMG 与 Windows x64 安装包均已生成并通过相应校验；GitHub Actions 的 Windows 安装包冒烟检查通过。GitHub Release `v2.18.2` 已发布，附两个安装包与 SHA-256 文件。
-- 本机 LaunchAgent 已重启；`/api/health` 返回 200，`/api/state` 确认四项初始化完成且 PDF 环境可用。测试未调用用户配置的模型 API。
+- 本机 LaunchAgent 已重启；`/api/health` 返回 200，`/api/state` 确认四项初始化完成且 PDF 环境可用。自动化回归未调用用户配置的模型 API。
+- 本机「应用程序」中的桌面版已更新至 2.18.2 并启动；桌面 API 返回 200，初始化状态与 PDF 环境正常。使用安装包内的 Python 3.12、pypdf 7.2.0、PyMuPDF 1.28.2 和实际打包脚本复现重复字体异常，确认新解析流程成功提取 DOI、题名和正文。
 
 ### 2.18.1（2026-12-01）
 
