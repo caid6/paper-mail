@@ -24,7 +24,7 @@ publication_date：论文正式发表或在线发表日期，只填写原文明�
 doi、pmid：只填写属于本篇论文的标识，原文没有则留空。不得提取参考文献、相关论文或研究背景中的标识，也不能从题名猜测。DOI 只含标识本身，不含链接前缀和句末标点。
 不补写任何原文没有的信息。`;
 
-const normalized=(value:string)=>value.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+const normalized=(value:string)=>value.replace(/\u00ad\s*/g,'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const compact=(value:string)=>normalized(value).replace(/\s/g,'');
 
 export async function paperFromUploadedPdf(parsed:ParsedPdf):Promise<PaperInput>{
