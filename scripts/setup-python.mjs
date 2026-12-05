@@ -35,7 +35,7 @@ function installDependencies() {
 
 function setup() {
   console.log('正在检查项目的 PDF 环境。');
-  if (usable(python, true)) {
+  if (usable(python, true) && hasCommand(python, ['-c', 'import playwright.sync_api, filelock'])) {
     console.log('PDF 环境已就绪，沿用现有依赖。');
     return;
   }

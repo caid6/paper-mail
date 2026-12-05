@@ -51,7 +51,7 @@ execFileSync(uv, ['pip', 'install', '--python', python, '--target', sitePackages
   env: runtimeEnvironment,
   stdio: 'inherit',
 });
-execFileSync(python, ['-c', 'import certifi, pymupdf, pypdf'], {
+execFileSync(python, ['-c', 'import certifi, pymupdf, pypdf, playwright.sync_api, filelock'], {
   cwd: root,
   env: { ...runtimeEnvironment, PYTHONPATH: sitePackages },
   stdio: 'inherit',

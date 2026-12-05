@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
-import {Upload,LoaderCircle,FileText,ExternalLink,FolderOpen} from 'lucide-react';
+import {Upload,LoaderCircle,FileText,ExternalLink,FolderOpen,RefreshCw} from 'lucide-react';
 import {api,paperPath,subscribeEvents} from './api';
 import type {Paper} from './types';
 import type {DocumentState} from './PaperReading';
@@ -8,6 +8,7 @@ const PaperReading=lazy(()=>import('./PaperReading'));
 const failures=['needs_browser','unavailable','error','interrupted'];
 export function DownloadPaper({paper,currentModel,aiConfigured}:{paper:Paper;currentModel:string;aiConfigured:boolean}){
  const [state,setState]=useState<DocumentState|null>(null),[error,setError]=useState(''),[uploading,setUploading]=useState(false),[open,setOpen]=useState(false);
+ const [retrying,setRetrying]=useState(false);
  const input=useRef<HTMLInputElement>(null);
  useEffect(()=>{
   let active=true;
@@ -42,6 +43,13 @@ export function DownloadPaper({paper,currentModel,aiConfigured}:{paper:Paper;cur
    setState(data);setOpen(true);
   }catch(e:any){setError(e.message);}finally{setUploading(false);if(input.current)input.current.value='';}
  }
+ async function retry(){
+  setRetrying(true);setError('');
+  try{
+   await api(paperPath(paper.id)+'/download','POST');
+   setState(await api<DocumentState>(paperPath(paper.id)+'/document'));
+  }catch(e:any){setError(e.message);}finally{setRetrying(false);}
+ }
  async function revealLocalPDF(){
   setError('');
   try{await window.paperMailDesktop?.openPdfFolder(paper.id);}
@@ -57,7 +65,7 @@ export function DownloadPaper({paper,currentModel,aiConfigured}:{paper:Paper;cur
  return <div className="download-paper">
   {ready?<><button className="button primary" onClick={()=>setOpen(true)}><FileText size={16}/>阅读文献</button>{window.paperMailDesktop?<button type="button" className="text-button" title="在 Finder 中显示本机 PDF" onClick={()=>void revealLocalPDF()}><FolderOpen size={15}/>打开文件夹</button>:<a className="text-button" href={state.download.file_url+'?download=1'} download>下载 PDF</a>}<small>{state.document.status==='ready'?(aiConfigured?'可在站内阅读与提问':'可在站内阅读') :state.document.status==='error'?'PDF 可阅读，文本解析失败':state.document.status==='environment_required'?'PDF 文本暂不可解析':paper.archived?'PDF 可阅读':'PDF 已就绪，文本在后台解析'}</small></>:
    environmentRequired?<small>PDF 处理组件未能启动，请重启 Paper-mail。也可从出版社阅读。</small>:
-   failed?<><button className="button secondary" disabled={uploading} onClick={()=>input.current?.click()}>{uploading?<LoaderCircle size={16} className="spin"/>:<Upload size={16}/>} {uploading?'正在核对并解析…':'上传 PDF'}</button><small>{failureAdvice}</small><input ref={input} className="sr-only" type="file" accept=".pdf,application/pdf" aria-label="上传论文 PDF" disabled={uploading} onChange={e=>void upload(e.target.files?.[0])}/></>:
+   failed?<><button type="button" className="button secondary" disabled={uploading||retrying} onClick={()=>void retry()}>{retrying?<LoaderCircle size={16} className="spin"/>:<RefreshCw size={16}/>}重新获取全文</button><button className="button secondary" disabled={uploading||retrying} onClick={()=>input.current?.click()}>{uploading?<LoaderCircle size={16} className="spin"/>:<Upload size={16}/>} {uploading?'正在核对并解析…':'上传 PDF'}</button><small>{state.download.attempts?.some(a=>a.source==='Nature 机构访问')?state.download.error:failureAdvice}</small><input ref={input} className="sr-only" type="file" accept=".pdf,application/pdf" aria-label="上传论文 PDF" disabled={uploading||retrying} onChange={e=>void upload(e.target.files?.[0])}/></>:
    <span className="document-pending" role="status">
     {state?.download.status==='running'&&<LoaderCircle size={15} className="spin"/>}
     {!state?'正在读取全文状态':state.download.status==='running'?'正在下载全文…':paper.archived?'暂无全文 PDF':state.download.status==='pending'?`下载队列第 ${state.download.queue_position||'…'} 篇`:state.download.status==='idle'?'正在加入全文下载队列…':'正在准备全文'}

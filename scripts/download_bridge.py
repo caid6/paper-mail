@@ -194,6 +194,22 @@ def download(request):
             except Exception:
                 detail = '文件无法通过 PDF 解析和身份校验'
         attempts.append({'source':source, 'status':'not_available', 'detail':detail})
+    if request.get('profile') and doi.lower().startswith('10.1038/'):
+        try:
+            from institutional_download import AccessError, download as fetch_institutional
+        except ImportError:
+            detail = '机构下载组件未安装，请更新桌面版或运行 npm run setup:python'
+        else:
+            try:
+                result = fetch_institutional(request)
+                attempts.append({'source':'Nature 机构访问', 'status':'ready', 'detail':None})
+                return {**result, 'attempts':attempts}
+            except AccessError as error:
+                detail = str(error)
+            except Exception:
+                detail = '机构 PDF 未通过文件或论文身份校验'
+        attempts.append({'source':'Nature 机构访问', 'status':'not_available', 'detail':detail})
+        return {'status':'needs_browser', 'error':detail, 'handoff_url':landing, 'attempts':attempts}
     if pmid and (skill := request.get('skill')):
         try:
             result = subprocess.run(

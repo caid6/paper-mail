@@ -10,6 +10,7 @@ import { fetchPubmed, previewPubmed, matchPubmedIds, fetchPubmedMetadata, prepar
 import { generateDigest, generateDocumentDigest, translateTitle, generateRelevanceReview, activeAI, aiConfigured, aiConfig, aiInputSchema, aiServiceSchema, resolveAI, testAI, listModels, generateSearch } from './ai.ts';
 import {listSchema,listPapers,getPaper,topicCounts,saveSubscription,mailboxCounts,setArchive,recordQualityRemoval,qualityStats,editPaperTopics,paperTopicChangesSchema} from './library.ts';
 import {enrichLibrary,enrichPaper,journalFilter,mailboxJournalWhere,journalInfo,matchJournal,passesJournal,journalOptions,requireJournalIds,searchJournals} from './journals.ts';
+import {institutionEnabled,openInstitutionLogin} from './institutional.ts';
 import {downloadInfo,downloadState,requestDownload,downloadedPath} from './downloads.ts';
 import {figureState,queueFulltext,pumpFigures,pumpPublisherFigures,retryPublisherFigures,prioritizePaper} from './figures.ts';
 import {replaceLibrary,type Initialization,type TopicMatches} from './initialization.ts';
@@ -418,6 +419,16 @@ async function writeTopic(id:string,s:z.infer<typeof subscriptionSchema>){
 app.post('/api/subscriptions',async(req,res)=>{const saved=await withLibraryLock(()=>writeTopic(crypto.randomUUID(),subscriptionSchema.parse(req.body)));emitEvent('library');res.json(saved);});
 app.put('/api/subscriptions/:id',async(req,res)=>{const saved=await withLibraryLock(()=>{if(!db.prepare('SELECT id FROM subscriptions WHERE id=?').get(req.params.id))throw new Error('研究方向已不存在');return writeTopic(req.params.id,subscriptionSchema.parse(req.body));});emitEvent('library');res.json(saved);});
 app.delete('/api/subscriptions/:id',async(req,res)=>{await withLibraryLock(()=>db.prepare('DELETE FROM subscriptions WHERE id=?').run(req.params.id));emitEvent('library');res.json({ok:true});});
+app.put('/api/institution',(req,res)=>{
+  const {enabled}=z.object({enabled:z.boolean()}).strict().parse(req.body);
+  setSetting(db,'nature_institution',String(enabled));
+  res.json({enabled});
+});
+app.post('/api/institution/login',async(_req,res)=>{
+  if(!institutionEnabled(db))return res.status(409).json({error:'请先启用机构下载'});
+  await openInstitutionLogin(root);
+  res.json({opened:true});
+});
 app.put('/api/settings',(req,res)=>{
   const s=z.object({time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),timezone:z.string().refine(x=>{try{new Intl.DateTimeFormat('en',{timeZone:x});return true;}catch{return false;}}),per_topic:z.number().int().min(1).max(100),auto_sync:z.boolean()}).parse(req.body);
   for(const [k,v] of Object.entries(s))setSetting(db,k,String(v));setSetting(db,'delivery_configured','true');startBackgroundPreparation();emitEvent('library');res.json({ok:true});

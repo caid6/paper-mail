@@ -1,7 +1,7 @@
 {
   "name": "paper-morning",
   "productName": "Paper-mail",
-  "version": "2.18.3",
+  "version": "2.19.0",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
@@ -56,8 +56,14 @@
     },
     "asar": true,
     "files": [
-      "**/*",
-      "!build/pdf-runtime/**/*"
+      "dist/**/*",
+      "assets/**/*",
+      "electron/**/*",
+      "scripts/**/*.py",
+      "scripts/**/*.mjs",
+      "server/**/*.ts",
+      "shared/**/*.ts",
+      "requirements.txt"
     ],
     "extraResources": [
       {

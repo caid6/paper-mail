@@ -1,17 +1,16 @@
 import {checkPython,pythonExecutable} from '../scripts/python-runtime.mjs';
 import {spawn} from 'node:child_process';
 import {existsSync,readFileSync,mkdirSync,unlinkSync} from 'node:fs';
-import {homedir} from 'node:os';
+import {institutionEnabled,institutionProfile} from './institutional.ts';
 import path from 'node:path';
 import type {DB} from './core.ts';
 import {emitEvent} from './events.ts';
 import {downloadScope} from './reading-scope.ts';
 import {fetchPMCManifest} from './pmc.ts';
 import {scriptPath,storagePath} from './storage-paths.ts';
-const legacySkill=path.join(homedir(),'.codex','skills','paper-download','scripts','download_paper.py');
 function installedSkill(){
- const filename=process.env.PAPER_DOWNLOAD_SKILL||legacySkill;
- return existsSync(filename)?filename:null;
+ const filename=process.env.PAPER_DOWNLOAD_SKILL;
+ return filename&&existsSync(filename)?filename:null;
 }
 let checkedPython:string|undefined;
 let pdfReady=false;
@@ -47,7 +46,7 @@ export function downloadState(db:DB,paperId:string){
 }
 function runBridge(root:string,input:unknown):Promise<any>{return new Promise((resolve,reject)=>{
  const child=spawn(pythonExecutable(),[scriptPath(root,'scripts','download_bridge.py')],{stdio:['pipe','pipe','pipe']});let output='';let expired=false;
- const timeoutMinutes=8;
+ const timeoutMinutes=15;
  const timer=setTimeout(()=>{expired=true;child.kill('SIGKILL');},timeoutMinutes*60_000);
  child.stdout.on('data',data=>{output+=data;if(output.length>128000)child.kill('SIGKILL');});child.stderr.on('data',()=>{});
  child.on('error',()=>{clearTimeout(timer);reject(new Error('无法启动本机全文下载器，请检查 Python 环境'));});
@@ -83,7 +82,7 @@ export async function pumpDownloads(db:DB,root:string,onReady?:()=>void){
     const manifest=await fetchPMCManifest(pmcid,pmid).catch(()=>null);
     prepared=manifest?.pdf_url||'';
    }
-   const result=await runBridge(root,{pmid,title:paper.title,doi:paper.doi,pmcid,prepared_pdf:prepared,publisher_pdf:paper.pdf_url,skill:installedSkill(),output_dir:dir});
+   const result=await runBridge(root,{pmid,title:paper.title,doi:paper.doi,pmcid,prepared_pdf:prepared,publisher_pdf:paper.pdf_url,skill:installedSkill(),profile:institutionEnabled(db)?institutionProfile():undefined,output_dir:dir});
    if(!['ready','needs_browser','unavailable','error'].includes(result.status))throw new Error('全文下载状态无效');
    if(result.status==='ready'){const file=path.resolve(dir,result.file_name);if(path.dirname(file)!==dir||!existsSync(file)||readFileSync(file).subarray(0,5).toString()!=='%PDF-')throw new Error('下载文件未通过 PDF 校验');}
    db.prepare('UPDATE downloads SET status=?,source=?,source_url=?,file_name=?,error=?,handoff_url=?,attempts=?,completed_at=? WHERE paper_id=?').run(result.status,result.source||null,result.source_url||null,result.status==='ready'?result.file_name:null,result.error||null,result.handoff_url||null,JSON.stringify(result.attempts||[]),new Date().toISOString(),id);

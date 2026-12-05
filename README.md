@@ -4,7 +4,7 @@
 
 研邮是一个在自己电脑上运行的 PubMed 文献收件箱，适合需要持续跟进专科研究的临床医生、研究生和生物医学研究者。设好关注的课题和期刊，每天打开收件箱就能看有哪些新论文。
 
-[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.3/Paper-mail-2.18.3-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
+[下载 macOS 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.19.0/Paper-mail-2.19.0-arm64.dmg) · [下载 Windows 桌面版](https://github.com/caid6/paper-mail/releases/download/v2.18.2/Paper-mail-2.18.2-Setup-x64.exe) · [全部版本](https://github.com/caid6/paper-mail/releases) · [功能介绍](#功能介绍) · [安装与启动](#安装与启动)
 
 [![研邮主界面，左侧是研究方向和文件夹，中间是论文收件箱，右侧是论文摘要和 PDF 阅读入口](docs/images/paper-mail-inbox.webp)](docs/images/paper-mail-inbox.webp)
 
@@ -20,9 +20,9 @@
 
 ## 安装与启动
 
-**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.18.3 安装包](https://github.com/caid6/paper-mail/releases/download/v2.18.3/Paper-mail-2.18.3-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
+**macOS 桌面版（Apple Silicon，M 系列芯片）。** [下载 Paper-mail 2.19.0 安装包](https://github.com/caid6/paper-mail/releases/download/v2.19.0/Paper-mail-2.19.0-arm64.dmg)。打开 DMG，将 Paper-mail 拖入「应用程序」，再从「应用程序」启动。已内置 PDF 运行环境，无需安装 Node.js、Python 或单独的 PDF 服务。目前发布的安装包适用于 Apple Silicon Mac，Intel Mac 可使用下方的网页版源码安装方式。
 
-此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.18.3)
+此安装包尚未进行 Apple 开发者签名和公证。若 macOS 阻止首次打开，可在「系统设置 → 隐私与安全性」确认来源后选择「仍要打开」。[安装包与 SHA-256 校验文件](https://github.com/caid6/paper-mail/releases/tag/v2.19.0)
 
 **本机网页版。** 需要 **Node.js 22.13+**；PDF 处理还需要 **Python 3.11+** 及 PDF 依赖。[Node.js 下载](https://nodejs.org/en/download) · [Python 下载](https://www.python.org/downloads/macos/)
 
@@ -96,6 +96,8 @@ npm start
 **模型要求。** 初始化必须先配置并验证模型服务。检索式和期刊清单生成、中文导读、相关性质控、图文解读及全文问答使用已配置的模型；结构化生成须支持 JSON Object 输出，图文模型还须支持图片输入。通过验证的密钥保存在本机的 `.env`。[环境变量示例](.env.example)
 
 **全文准备。** 项目自带公开 PDF 下载器，可查找 PMC、Europe PMC、受支持的出版社公开全文和 OpenAlex 的开放版本。下载后会核对 DOI 或标题。遇到付费、需登录或自动下载未成功的论文，可从出版社打开原文或上传同篇 PDF。机构访问取决于所在机构的授权和本机配置。PDF 有可提取的文字时才支持全文问答，纯扫描件可以阅读。[全文准备与问答实现](DEVELOPMENT.md#站内阅读与问答)
+
+**机构全文下载（个人选项）。** 在「设置 → 数据与导出」开启，点「打开机构登录」，在专用的 Google Chrome 窗口选择机构并登录，完成后关闭窗口。以后遇到没有公开 PDF 的 Nature Portfolio 文章，会使用该机构的订阅权限自动获取并核对论文身份。已失败的论文可在详情中点「重新获取全文」。需要安装 Chrome，会话过期时可再次登录。开关按文献库保存，登录会话留在本机专用 Chrome 目录，账号和密码由机构登录页处理。网页版和桌面版可以共用同一专用会话。
 
 **安装与连接排查。** macOS 和 Windows 桌面安装包自带 PDF 运行环境；源码版或 `desktop:dev` 报 PDF 环境未就绪时，运行 `npm run setup:python` 后重启服务。默认使用项目的 `.venv`，也可以通过本机 `.env` 的 `PAPER_DOWNLOAD_PYTHON` 指定已有 Python 环境。PubMed 会分别提示 DNS、网络超时和 HTTP 错误。有代理的环境可配置 `HTTPS_PROXY` 和 `NO_PROXY`。模型设置中的 **测试连接** 会分别检查 JSON 和图像输入，并提示密钥、权限或额度错误。
 
